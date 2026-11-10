@@ -7,7 +7,7 @@ every caption cue sit in front of the media data, which is what makes a shipped-
 instantly and a seek cost one read. CodeBrix.VideoPlayback is provided as three .NET 10 libraries and their
 associated NuGet packages: `CodeBrix.VideoPlayback.MitLicenseForever` (playback),
 `CodeBrix.VideoPlayback.Skia.MitLicenseForever` (a presenter that draws the frames) and
-`CodeBrix.VideoPlayback.Authoring.MitLicenseForever` (a developer-machine library that writes the files the
+`CodeBrix.VideoPlayback.Authoring.MitLicenseForever` (a library that writes the files the
 first one reads).
 
 CodeBrix.VideoPlayback supports applications and assemblies that target Microsoft .NET version 10.0 and later.
@@ -24,10 +24,10 @@ dotnet add package CodeBrix.VideoPlayback.Authoring.MitLicenseForever
 
 **Which one do I reference?** An application that PLAYS video takes `CodeBrix.VideoPlayback.MitLicenseForever`,
 and adds `CodeBrix.VideoPlayback.Skia.MitLicenseForever` when it would rather have frames drawn for it than
-draw them itself. A build tool or an asset pipeline that WRITES video takes
-`CodeBrix.VideoPlayback.Authoring.MitLicenseForever` - and only there: that one drives the FFmpeg installed on
-the authoring workstation, so it belongs in a build tool or an asset pipeline and never in a shipped
-application. The three are published together at one version.
+draw them itself. Code that WRITES video takes
+`CodeBrix.VideoPlayback.Authoring.MitLicenseForever`: its file-fed entry points drive the FFmpeg installed on
+the machine, and its live writer records frames and sound an application hands it with nothing installed and
+nothing registered. The three are published together at one version.
 
 Note that the NuGet package IDs and the namespaces are different - there is no package named plain
 `CodeBrix.VideoPlayback`:
@@ -60,7 +60,7 @@ Each package pulls in what it needs automatically; no version pinning is needed 
   (the engine that locates and launches the FFmpeg installed on the machine) or
   `CodeBrix.VideoProcessing.Android.MitLicenseForever` on Android, and registers it once at start-up -
   `CodeBrixVideoProcessing.Register()` or `CodeBrixVideoProcessingAndroid.Register()`. Without a registered
-  engine, authoring refuses.
+  engine, authoring from a file refuses; the live writer needs no engine at all.
 
 Add, as your application needs them:
 
@@ -143,6 +143,11 @@ Add, as your application needs them:
 * Exporting any CodeBrix video - `.cbv`, `.cbvmaster` or a WebM-profile file - to a standard MP4 (H.264, or
   HEVC where the engine has it, with AAC sound), compositing a transparent master over a colour, an image or
   another video - with no audio device needed
+* A live writer: frames and sound pushed in as they arrive - from a webcam and its microphone, say - written
+  straight to a file in any of the three flavours, with no engine registered and no FFmpeg: AV1 in the
+  encoder's real-time usage by default, a report of whether encoding keeps up with real time (and a callback
+  when it falls behind or catches up), never a dropped frame, and intermediates that a crashed recording is
+  recovered from
 * Refusing, before any process starts, what would not play or would not encode: Opus in a bespoke file,
   anything but FLAC in a master file, SubRip in a WebM-profile file, Vorbis or surround Opus in a WebM file
   encoded in process, a Vorbis bit rate outside the encoder's band, a malformed language tag
@@ -245,6 +250,36 @@ foreach (AuthoringCommand command in CbvAuthor.RenderCommands(request))
 }
 ```
 
+### Record live frames to a file
+
+```csharp
+using CodeBrix.VideoPlayback.Authoring;
+using CodeBrix.VideoPlayback.Authoring.Live;
+using CodeBrix.VideoProcessing.Core.Media;
+
+LiveAuthoringRequest live = new LiveAuthoringRequest
+{
+    Flavour = VideoAuthoringFlavour.WebMProfile,   // AV1 + Opus; Bespoke and Master work the same way
+    OutputPath = "recording.webm",
+    Width = 1280,
+    Height = 720,
+    FrameRate = new FrameRate(30, 1),
+};
+live.Audio.Channels = 1;
+live.RealTimeStatusChanged = status => Console.WriteLine(status);
+
+using LiveAuthoringWriter writer = new LiveAuthoringWriter(live);
+writer.WriteFrame(frame);       // each I420 frame, as it arrives
+writer.WriteAudio(samples);     // interleaved float samples, as they arrive
+LiveAuthoringResult recorded = writer.Finish();
+
+// After a crash, the recording's intermediates are still there:
+foreach (string unfinished in LiveAuthoringWriter.FindUnfinishedRecordings("."))
+{
+    LiveAuthoringWriter.Recover(unfinished);
+}
+```
+
 ### Export to MP4
 
 ```csharp
@@ -279,8 +314,8 @@ written for AI coding agents - point your agent at the file inside the package i
 * `CodeBrix.VideoPlayback.Skia.MitLicenseForever` - the presenter's guide: the two render paths, the
   composition surface, the effect chain, and ten more worked examples.
 * `CodeBrix.VideoPlayback.Authoring.MitLicenseForever` - the authoring library's guide: the two flavours,
-  every encoder setting, the device-class table, the colour-grade hook, and the two things a WebM-profile
-  file cannot carry.
+  every encoder setting, the device-class table, the colour-grade hook, the two things a WebM-profile
+  file cannot carry, and the live writer - its real-time report and its crash recovery.
 
 Sound is played by the sibling `CodeBrix.Audio.Core.MitLicenseForever` / `CodeBrix.Audio.MitLicenseForever` packages; read their shared `AGENT-README.txt`
 for the audio side.

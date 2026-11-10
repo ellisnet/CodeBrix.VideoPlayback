@@ -37,9 +37,11 @@ AGENT-README FILES (consumer documentation, one per NuGet package)
       for the bespoke one. Frame sizes, rate control, device-class presets, a
       colour grade baked with the same composer the presenter uses, a dry run
       that renders every command line without running anything, and a
-      streamable-profile report over the finished file. A DEVELOPER-MACHINE
-      package: it drives the FFmpeg on the authoring workstation and never
-      belongs in a shipped application.
+      streamable-profile report over the finished file. Its file-fed entry
+      points drive the FFmpeg installed on the machine; its LIVE WRITER
+      records frames and sound an application pushes in, in any flavour, with
+      no FFmpeg and no engine, reports when encoding falls behind real time,
+      and recovers a recording a crash left unfinished.
 
 MAINTAINER AND EXTRAS
 ---------------------

@@ -48,6 +48,19 @@ public sealed class CbvPacketAudioInput
     /// <summary>How many channels.</summary>
     public int Channels { get; }
 
-    /// <summary>The packets, in presentation order.</summary>
+    /// <summary>The packets, in presentation order. Leave empty when <see cref="PacketSource" /> is set.</summary>
     public IList<CbvAudioPacket> Packets { get; } = new List<CbvAudioPacket>();
+
+    /// <summary>
+    /// The packets supplied on demand instead of through <see cref="Packets" /> - for a long recording whose
+    /// packets live in a file, so they never have to be in memory together. Null (the default) means
+    /// <see cref="Packets" /> is used.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="CbvAuthoring.Write" /> enumerates it TWICE - once for the timing of every packet, once for the
+    /// data - and each enumeration must yield the same packets in the same order. A packet's
+    /// <see cref="CbvAudioPacket.Data" /> is used only until the enumeration moves on. Supplying both a source and
+    /// <see cref="Packets" /> is an <see cref="ArgumentException" />.
+    /// </remarks>
+    public IEnumerable<CbvAudioPacket> PacketSource { get; set; }
 }

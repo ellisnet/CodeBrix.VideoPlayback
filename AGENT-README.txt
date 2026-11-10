@@ -122,16 +122,19 @@ desktop audio natives through it; it no longer does, and until it adds
 CodeBrix.Audio.MitLicenseForever itself its sessions are silent or fail when the
 audio device is opened.
 
-AND ONE PACKAGE THAT DOES NOT BELONG IN AN APPLICATION AT ALL.
+AND ONE PACKAGE THAT WRITES VIDEO.
 CodeBrix.VideoPlayback.Authoring.MitLicenseForever WRITES the files this one
 reads: one call turns a source video plus its caption and chapter text into a
-".cbv", in either flavour, by driving the ffmpeg installed on the machine. Put it
-in a build tool or an asset pipeline; never in the thing you ship, because it
-expects an encoder to be there and ffmpeg's binaries carry exactly the licences
-this family exists to keep out of a shipped application. Its consumer guide is
+".cbv", in either flavour, by driving the ffmpeg installed on the machine (its
+file-fed entry points expect that ffmpeg, and a registered video-processing
+engine, to be there). Its consumer guide is
 src/CodeBrix.VideoPlayback.Authoring/AGENT-README.txt.
 It also EXPORTS those files back out to standard MP4 (VideoExporter, namespace
 CodeBrix.VideoPlayback.Authoring.Export) - see EXPORTING CODEBRIX VIDEO TO MP4 there.
+Its live writer (LiveAuthoringWriter, namespace
+CodeBrix.VideoPlayback.Authoring.Live) needs neither: an application that
+RECORDS hands it frames and sound as they arrive, and it writes any of the three
+flavours with no ffmpeg and no engine - see THE LIVE WRITER there.
 
 THE THREE PACKAGES ARE PUBLISHED TOGETHER, AT ONE VERSION. The core, the Skia
 presenter and the authoring library carry the same date-stamped version block and
@@ -502,7 +505,7 @@ Authoring a .cbv file
     encoder as well - one call from a source video to a finished ".cbv" in
     either flavour, with frame sizes, rate control, device-class presets and a
     baked colour grade - add CodeBrix.VideoPlayback.Authoring.MitLicenseForever
-    on the machine that authors. It is not for a shipped application.
+    (its file-fed entry points need ffmpeg on the machine that authors).
 
     ONE ASYMMETRY WORTH KNOWING WHILE READING FILES. A chapter can carry a title
     per language, and the bespoke flavour stores every one of them. A
@@ -637,7 +640,17 @@ that the author meant it. Silent plus any audio input is refused.
     CbvAuthoringRequest.PacketAudio    new CbvPacketAudioInput(codecId,
                                        codecPrivate, sampleRate, channels)
                                        { Packets = CbvAudioPacket(data, time, dur) }
+                                       or { PacketSource = an IEnumerable that
+                                       yields them on demand } - read TWICE
+                                       (timing, then data), same packets both
+                                       times; never both
     CbvAuthoringResult.AlphaTrackId, AlphaFrameCount, FormatVersion
+
+MEMORY WHILE WRITING. CbvAuthoring.Write reads its inputs twice - once for every
+chunk's timing, once more front to back while the muxer takes the chunks in
+presentation order - so it holds one chunk at a time, however long the
+recording. Audio supplied through PacketSource is read the same way; packets put
+in Packets are, by their nature, already in memory.
 
 WHAT THE PLAYER DOES WITH IT. The session runs a second decoder over the alpha
 track (the same AV1 decoder package - dav1d decodes monochrome streams), pairs
@@ -1510,7 +1523,7 @@ read a frame's opacity                frame.A (straight, full range) when frame.
 get premultiplied BGRA with alpha     VideoFrameConverter.ToBgra32(frame, span, stride)
 mux a master file with alpha + FLAC   request.AlphaIvfPath, request.PacketAudio
 author a .cbv from a source video     add CodeBrix.VideoPlayback.Authoring
-  (developer machine only)            and call CbvAuthor.Write(request)
+  (needs ffmpeg on the machine)       and call CbvAuthor.Write(request)
 take a .cbv APART again               IvfWriter.CreateAv1(...) for the picture,
   (no re-encoding, no new package)    OggAudioWriter.CreateVorbis(...) for the sound
 carry a source's end trim into        OggAudioWriter.Complete(finalGranulePosition)

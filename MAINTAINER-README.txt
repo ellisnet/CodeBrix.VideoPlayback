@@ -56,9 +56,8 @@ bespoke and WebM-profile flavours when they are asked for (or have to fall back
 to) the in-process encoder, instead decode through the registered
 CodeBrix.VideoProcessing.Core engine and encode IN PROCESS with the AV1, FLAC,
 Vorbis and Opus encoder packages - the WebM-profile file then written by the
-core's managed WebM muxer. It is a DEVELOPER-MACHINE package: it has
-no place in a shipped application, and nothing an application needs to PLAY video
-depends on it. It is published here rather than in the video-processing
+core's managed WebM muxer. Nothing an application needs to PLAY video depends
+on it; whether an application ships it is the application developer's call. It is published here rather than in the video-processing
 repository because the muxer and the container knowledge live here (plan decision
 21: no .cbv creation code in CodeBrix.VideoProcessing).
 
@@ -169,11 +168,11 @@ HARD RULES FOR THIS REPOSITORY
    or draw them. Its TEST project references the Dav1d decoder and the Opus
    package, because proving that an authored file is a video means playing it -
    but the library itself never does.
-1c. THE AUTHORING LIBRARY NEVER BECOMES A DEPENDENCY OF AN APPLICATION. It
-   launches ffmpeg as a child process; ffmpeg's binaries carry exactly the
-   licences this family exists to keep out of a shipped app. Nothing in src/
-   except the authoring project may reference it, and no sample that models a
-   shipped application may either.
+1c. THE PLAYBACK PACKAGES NEVER DEPEND ON THE AUTHORING LIBRARY. Nothing in
+   src/ except the authoring project references it, so an application that only
+   plays video never carries it. Whether an application ships the authoring
+   library is the application developer's call: its file-fed entry points
+   launch the ffmpeg installed on the machine; its live writer launches nothing.
 2. NO CODED CODEC. There is no coded-video decoding in src/, and no native
    binary. The one decoder that ships is the uncompressed one -
    Codecs/RawVideoDecoder.cs and Codecs/RawVideoDecoderFactory.cs, beside the
@@ -1650,6 +1649,65 @@ so the file is judged once.
   there - Opus or Vorbis, Vorbis through the bespoke in-process Vorbis pass into
   an Ogg file the muxer reads.
 
+
+ONE SET OF FLAVOUR RULES, TWO WAYS IN (FILE-FED AND LIVE)
+=========================================================
+The in-process passes are PUSH-FED classes in Internal/, and both entry points
+drive the same ones:
+  ColourPassEncoder   the picture: even crop, 10-bit widening, transparent-pixel
+                      fill, cq-level / key-frame interval / colour tags, one
+                      packet per frame in order (through Av1PacketSink)
+  AlphaPassEncoder    the alpha plane: monochrome, full range, real-time usage,
+                      key frames forced onto the picture's (lock step checked by
+                      InProcessAuthoring.RequireLockStep)
+  OpusPassEncoder / VorbisPassEncoder / FlacPassEncoder   the three sounds, with
+                      the OpusHead and FLAC STREAMINFO checks
+  AuthoringRules      every refusal judged from the request (Validate, the Mode1
+                      sound refusals), the alpha decision and the shared notes
+  FlavourMuxing       the bespoke, master and Matroska muxer calls
+The file-fed loops in InProcessAuthoring (EncodeVideo, EncodeAlpha, EncodeAudio,
+EncodeVorbis, EncodeOpus) read the engine's source and push into them; CbvAuthor
+orchestrates. The live writer (Live/LiveAuthoringWriter) maps its request onto a
+VideoAuthoringRequest (SourcePath = "live frames"), runs AuthoringRules.Validate
+with fromSourceFile = false, and pushes the caller's frames and samples into the
+same classes. A rule changed in one of them changes both ways in.
+
+CHECKING THAT A CHANGE KEEPS THE OUTPUT. The in-process passes are
+deterministic on one machine (two runs of one build give the same bytes), so a
+change to these classes that is meant to keep the output is checked byte for
+byte: author the same set of files - Mode1 Opus and Matroska-Vorbis, Mode2 with
+and without a prepare pass, Mode3 with alpha, opaque, 10-bit, excluded and no
+alpha - with a small driver built against the code before (git archive HEAD)
+and after, and compare the files, the settings lines and the notes.
+
+THE LIVE WRITER'S MOVING PARTS:
+  * LiveRecording        the recording file (key=value text, written whole to
+                         .tmp and moved) and the intermediates' names; it is
+                         also how the writer takes its own copy of the request
+                         (save, load back).
+  * LivePacketJournal    Opus and FLAC packets, length-prefixed and CRC-32'd
+                         per record (EbmlCrc32), flushed per packet; read back
+                         to the first record that is not whole. Mode1 and Mode3
+                         are muxed from the journal with the SAME packet inputs
+                         (MatroskaPacketAudioInput / CbvPacketAudioInput) the
+                         file-fed passes hold in memory. Vorbis keeps the Ogg file
+                         OggVorbisEncoder writes, as the file-fed pass does.
+  * LiveIntermediateRepair  IVF: frames kept while timestamp == index, the size
+                         fits and Av1Bitstream.ReadUnits parses, then the count
+                         is patched; Ogg: pages kept while the capture pattern
+                         and checksum hold. A recovered FLAC header is the
+                         journal's placeholder with STREAMINFO's total sample
+                         count set from the whole packets (MD5 left zero =
+                         unknown), then checked like any other.
+  * RealTimeMeter        the processing-time account; LiveAuthoringWriter.
+                         ClockOverride (AsyncLocal) is the test seam that makes
+                         LiveRealTimeTests exact.
+  * The intermediates are opened FileShare.Read in live mode (FileShare.None on
+    the file-fed path, unchanged), so the tests simulate a crash by copying the
+    files mid-recording (LiveTestMedia.SnapshotAsIfCrashed).
+  * Finish deletes the recording file BEFORE the intermediates, so a crash in
+    between can leave stray intermediates but never a recording file that would
+    be "recovered" over a finished output.
 
 THE EXTERNAL-TOOLS FACET, AND THE ONE FILE THAT SPEAKS FFMPEG
 =============================================================

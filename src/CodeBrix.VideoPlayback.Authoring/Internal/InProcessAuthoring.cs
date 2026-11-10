@@ -2,18 +2,13 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Threading;
-using CodeBrix.Audio.FlacWriter;
 using CodeBrix.Audio.Opus;
 using CodeBrix.Audio.Vorbis;
 using CodeBrix.VideoEncoding.Av1;
 using CodeBrix.VideoPlayback.Authoring.Encoding;
-using CodeBrix.VideoPlayback.Codecs;
 using CodeBrix.VideoPlayback.Containers.Cbv;
-using CodeBrix.VideoPlayback.Containers.Ivf;
 using CodeBrix.VideoPlayback.Containers.Matroska;
-using CodeBrix.VideoPlayback.Containers.Ogg;
 using CodeBrix.VideoPlayback.Processing;
 using CodeBrix.VideoProcessing.Core;
 using CodeBrix.VideoProcessing.Core.Encoding;
@@ -308,15 +303,35 @@ internal static class InProcessAuthoring
         string input,
         string ivfPath,
         bool fill,
-        string size)
+        string size) =>
+        DescribeVideoPass(request, input, ivfPath, fill, size, Av1EncoderUsage.GoodQuality, CpuUsedFor(request.Video));
+
+    /// <summary>The settings line a video pass with a usage and speed of its own is listed with - the live writer's.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="input">What the pass reads.</param>
+    /// <param name="ivfPath">The intermediate it writes.</param>
+    /// <param name="fill">Whether fully transparent pixels are filled.</param>
+    /// <param name="size">The size token.</param>
+    /// <param name="usage">The AV1 usage profile the pass ran with.</param>
+    /// <param name="cpuUsed">The AV1 speed it ran at.</param>
+    /// <returns>A deterministic, human-readable line.</returns>
+    internal static string DescribeVideoPass(
+        VideoAuthoringRequest request,
+        string input,
+        string ivfPath,
+        bool fill,
+        string size,
+        Av1EncoderUsage usage,
+        int cpuUsed)
     {
         AuthoringVideoSettings video = request.Video;
         string keyInterval = video.KeyframeIntervalFrames > 0
             ? video.KeyframeIntervalFrames.ToString(CultureInfo.InvariantCulture)
             : "auto";
 
-        return "av1 i420 " + Number(video.BitDepth) + "-bit " + size + " good-quality cq-level " + Number(video.ConstantRateFactor)
-            + " cpu-used " + Number(CpuUsedFor(video))
+        return "av1 i420 " + Number(video.BitDepth) + "-bit " + size + " " + UsageToken(usage) + " cq-level "
+            + Number(video.ConstantRateFactor)
+            + " cpu-used " + Number(cpuUsed)
             + " keyint " + keyInterval
             + (fill ? " fill-transparent-pixels" : string.Empty)
             + " <- " + input + " -> " + ivfPath;
@@ -328,12 +343,27 @@ internal static class InProcessAuthoring
     /// <param name="ivfPath">The intermediate it writes.</param>
     /// <param name="size">The size token - <see cref="DryRunSize" /> or <see cref="EncodedSize" />.</param>
     /// <returns>A deterministic, human-readable line.</returns>
-    internal static string DescribeAlphaPass(VideoAuthoringRequest request, string input, string ivfPath, string size)
+    internal static string DescribeAlphaPass(VideoAuthoringRequest request, string input, string ivfPath, string size) =>
+        DescribeAlphaPass(request, input, ivfPath, size, CpuUsedFor(request.Video));
+
+    /// <summary>The settings line an alpha pass with a speed of its own is listed with - the live writer's.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="input">What the pass reads, or null for a fully opaque plane made without reading anything.</param>
+    /// <param name="ivfPath">The intermediate it writes.</param>
+    /// <param name="size">The size token.</param>
+    /// <param name="cpuUsed">The AV1 speed it ran at.</param>
+    /// <returns>A deterministic, human-readable line.</returns>
+    internal static string DescribeAlphaPass(
+        VideoAuthoringRequest request,
+        string input,
+        string ivfPath,
+        string size,
+        int cpuUsed)
     {
         AuthoringVideoSettings video = request.Video;
 
         return "av1 gray " + Number(video.BitDepth) + "-bit " + size + " full-range realtime cq-level " + Number(video.ResolvedAlphaConstantRateFactor)
-            + " cpu-used " + Number(CpuUsedFor(video))
+            + " cpu-used " + Number(cpuUsed)
             + " key-frames-of-video-pass"
             + " <- " + (input ?? "fully-opaque-plane") + " -> " + ivfPath;
     }
@@ -367,13 +397,21 @@ internal static class InProcessAuthoring
     /// <param name="request">The request.</param>
     /// <param name="input">What the pass reads.</param>
     /// <returns>A deterministic, human-readable line.</returns>
-    internal static string DescribeAudioPass(VideoAuthoringRequest request, string input)
+    internal static string DescribeAudioPass(VideoAuthoringRequest request, string input) =>
+        DescribeAudioPass(request, input, "packets");
+
+    /// <summary>The settings line the FLAC pass is listed with, naming where its packets go.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="input">What the pass reads.</param>
+    /// <param name="output">Where the packets go: <c>packets</c> (memory) or a journal file.</param>
+    /// <returns>A deterministic, human-readable line.</returns>
+    internal static string DescribeAudioPass(VideoAuthoringRequest request, string input, string output)
     {
         AuthoringAudioSettings audio = request.Audio;
 
         return "flac " + Number(audio.FlacBitDepth) + "-bit " + Number(audio.SampleRateHz) + " Hz "
             + Number(audio.Channels) + " channel(s) compression-level " + Number(FlacCompressionLevel)
-            + " <- " + input + " -> packets";
+            + " <- " + input + " -> " + output;
     }
 
     /// <summary>The settings line the bespoke flavour's in-process audio pass is listed with.</summary>
@@ -402,14 +440,32 @@ internal static class InProcessAuthoring
     /// <param name="request">The request.</param>
     /// <param name="input">What the pass reads.</param>
     /// <returns>A deterministic, human-readable line.</returns>
-    internal static string DescribeOpusPass(VideoAuthoringRequest request, string input)
+    internal static string DescribeOpusPass(VideoAuthoringRequest request, string input) =>
+        DescribeOpusPass(request, input, "packets");
+
+    /// <summary>The settings line the Opus pass is listed with, naming where its packets go.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="input">What the pass reads.</param>
+    /// <param name="output">Where the packets go: <c>packets</c> (memory) or a journal file.</param>
+    /// <returns>A deterministic, human-readable line.</returns>
+    internal static string DescribeOpusPass(VideoAuthoringRequest request, string input, string output)
     {
         AuthoringAudioSettings audio = request.Audio;
 
         return "opus " + Number(audio.BitrateKilobitsPerSecond) + " kbit/s " + Number(OpusSampleRate) + " Hz "
             + Number(audio.Channels) + " channel(s) vbr complexity " + Number(OpusComplexity)
-            + " <- " + input + " -> packets";
+            + " <- " + input + " -> " + output;
     }
+
+    /// <summary>The word a settings line names an AV1 usage profile with.</summary>
+    /// <param name="usage">The usage.</param>
+    /// <returns><c>good-quality</c>, <c>realtime</c> or <c>all-intra</c>.</returns>
+    internal static string UsageToken(Av1EncoderUsage usage) => usage switch
+    {
+        Av1EncoderUsage.Realtime => "realtime",
+        Av1EncoderUsage.AllIntra => "all-intra",
+        _ => "good-quality",
+    };
 
     /// <summary>The settings line the WebM-profile flavour's managed mux is listed with.</summary>
     /// <param name="request">The request.</param>
@@ -516,18 +572,9 @@ internal static class InProcessAuthoring
                 + Number(OpusSampleRate) + " Hz in " + Number(settings.Channels) + ".");
         }
 
-        using OpusPacketEncoder encoder = new OpusPacketEncoder(channels, OpusSampleRate, OpusOptionsFor(settings));
-        byte[] head = BuildOpusHead(channels, encoder.PreSkip, OpusSampleRate);
-        string problem = DescribeOpusHeadProblem(encoder.IdentificationHeader.Span, head);
-        if (problem != null)
-        {
-            throw new VideoAuthoringException(
-                "The Opus encoder's identification header cannot be stored as the track's codec-private data: "
-                + problem + ".");
-        }
-
-        MatroskaPacketAudioInput audio = new MatroskaPacketAudioInput(
-            ContainerCodecIds.Opus, head, OpusSampleRate, channels);
+        MatroskaPacketAudioInput audio = null;
+        using OpusPassEncoder encoder = new OpusPassEncoder(settings, OpusSampleRate, channels, packet => audio.Packets.Add(packet));
+        audio = new MatroskaPacketAudioInput(ContainerCodecIds.Opus, encoder.Head, OpusSampleRate, channels);
 
         long expectedFrames = duration > TimeSpan.Zero ? (long)(duration.TotalSeconds * sampleRate) : 0;
         int lastPercent = -1;
@@ -537,8 +584,7 @@ internal static class InProcessAuthoring
         while ((read = source.Read(buffer)) > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            encoder.Encode(buffer.AsSpan(0, read * channels));
-            DrainOpusPackets(encoder, audio);
+            encoder.Write(buffer.AsSpan(0, read * channels));
             framesRead += read;
             Report(progress, framesRead, expectedFrames, ref lastPercent);
         }
@@ -551,29 +597,9 @@ internal static class InProcessAuthoring
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        encoder.Finish();
-        DrainOpusPackets(encoder, audio);
-
-        if (audio.Packets.Count == 0 || audio.Packets[0].Timestamp != TimeSpan.Zero)
-        {
-            throw new VideoAuthoringException(
-                "The Opus encoder's stream " + (audio.Packets.Count == 0
-                    ? "holds no packets"
-                    : "starts at " + audio.Packets[0].Timestamp + " instead of at zero")
-                + ", so its timing cannot be stated in the container.");
-        }
-
+        encoder.Complete();
         audio.TrailingTrimSamples = encoder.TrailingTrimSamples;
         return audio;
-    }
-
-    // Moves every packet the encoder has completed onto the track, oldest first.
-    private static void DrainOpusPackets(OpusPacketEncoder encoder, MatroskaPacketAudioInput audio)
-    {
-        while (encoder.TryReadPacket(out OpusPacket packet))
-        {
-            audio.Packets.Add(new MatroskaAudioPacket(packet.Data.ToArray(), packet.Timestamp, packet.Duration));
-        }
     }
 
     /// <summary>
@@ -651,8 +677,7 @@ internal static class InProcessAuthoring
         int lastPercent = -1;
         long framesRead = 0;
 
-        using FileStream file = new FileStream(oggPath, FileMode.Create, FileAccess.Write, FileShare.None);
-        using (OggVorbisEncoder encoder = new OggVorbisEncoder(file, channels, sampleRate, VorbisOptionsFor(settings)))
+        using (VorbisPassEncoder encoder = new VorbisPassEncoder(settings, sampleRate, channels, oggPath, false))
         {
             float[] buffer = new float[AudioChunkFrames * channels];
             int read;
@@ -660,13 +685,13 @@ internal static class InProcessAuthoring
             while ((read = source.Read(buffer)) > 0)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                encoder.Encode(buffer.AsSpan(0, read * channels));
+                encoder.Write(buffer.AsSpan(0, read * channels));
                 framesRead += read;
                 Report(progress, framesRead, expectedFrames, ref lastPercent);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            encoder.Flush();
+            encoder.Complete();
         }
 
         if (framesRead == 0)
@@ -710,7 +735,6 @@ internal static class InProcessAuthoring
     {
         AuthoringVideoSettings video = request.Video;
         int depth = video.BitDepth;
-        int bytes = depth > 8 ? 2 : 1;
         RequireBitDepthSupport(engine, request);
 
         VideoSourceOptions sourceOptions = new VideoSourceOptions
@@ -725,125 +749,45 @@ internal static class InProcessAuthoring
         RequireCroppableSize(info.Width, info.Height, input);
         RequireYuvMatrix(engine, info, input);
 
-        // 4:2:0 AV1 needs even dimensions: an odd last row or column is cropped away - never resampled - here
-        // and identically in the alpha pass, so the two planes stay the same size. The prepare pass is not asked
-        // to scale to even instead: one rule, in one place, on every engine, with no resample of the whole picture.
-        int width = EvenFloor(info.Width);
-        int height = EvenFloor(info.Height);
-        bool cropped = width != info.Width || height != info.Height;
-
-        VideoEncoderRequest encoderRequest = new VideoEncoderRequest
-        {
-            Width = width,
-            Height = height,
-            PixelLayout = VideoPixelLayout.I420,
-            BitDepth = depth,
-            FrameRate = info.FrameRate,
-            Quality = QualityFor(video.ConstantRateFactor),
-            MaxKeyFrameInterval = Math.Max(0, video.KeyframeIntervalFrames),
-            ColorRange = info.ColorRange == VideoColorRange.Full ? VideoColorRange.Full : VideoColorRange.Limited,
-            ColorMatrix = info.ColorMatrix,
-            ColorPrimaries = stream != null ? stream.ColorPrimaries : VideoColorPrimaries.Unspecified,
-            ColorTransfer = stream != null ? stream.ColorTransfer : VideoColorTransfer.Unspecified,
-        };
-        encoderRequest.CodecOptions["cq-level"] = Number(video.ConstantRateFactor);
-
-        Av1EncoderOptions options = new Av1EncoderOptions
-        {
-            Usage = Av1EncoderUsage.GoodQuality,
-            CpuUsed = CpuUsedFor(video),
-        };
-
-        bool fill = FillsTransparentPixels(video, alpha) && info.HasAlpha;
-        TransparentPixelFill filler = fill ? new TransparentPixelFill() : null;
-        int chromaWidth = width / 2;
-        int chromaHeight = height / 2;
-        byte[] y = fill ? new byte[width * height * bytes] : null;
-        byte[] u = fill ? new byte[chromaWidth * chromaHeight * bytes] : null;
-        byte[] v = fill ? new byte[chromaWidth * chromaHeight * bytes] : null;
-
-        List<bool> keyFrames = new List<bool>();
-        PacketSink sink = new PacketSink(keyFrames);
-        int filledFrames = 0;
         long frames = 0;
         int lastPercent = -1;
-        bool widened = false;
 
-        using (Av1Encoder encoder = StartEncoder(encoderRequest, options, VideoPassLabel))
-        using (IvfWriter writer = IvfWriter.CreateAv1(
-            ivfPath, width, height, (uint)info.FrameRate.Denominator, (uint)info.FrameRate.Numerator))
+        using ColourPassEncoder pass = new ColourPassEncoder(
+            video,
+            info.Width,
+            info.Height,
+            info.FrameRate,
+            info.ColorRange,
+            info.ColorMatrix,
+            stream != null ? stream.ColorPrimaries : VideoColorPrimaries.Unspecified,
+            stream != null ? stream.ColorTransfer : VideoColorTransfer.Unspecified,
+            FillsTransparentPixels(video, alpha) && info.HasAlpha,
+            Av1EncoderUsage.GoodQuality,
+            CpuUsedFor(video),
+            0,
+            ivfPath,
+            false,
+            input);
+
+        while (source.TryReadFrame(out VideoFrameData frame))
         {
-            while (source.TryReadFrame(out VideoFrameData frame))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                if (frame.BitDepth != depth)
-                {
-                    frame = WidenTo(frame, depth, input);
-                    widened = true;
-                }
-
-                if (fill && frame.HasAlpha)
-                {
-                    CopyRows(frame.Y, y, width * bytes, height);
-                    CopyRows(frame.U, u, chromaWidth * bytes, chromaHeight);
-                    CopyRows(frame.V, v, chromaWidth * bytes, chromaHeight);
-
-                    if (filler.Apply(
-                        width, height, y, width * bytes, u, v, chromaWidth * bytes, frame.A.Data.Span, frame.A.Stride, bytes))
-                    {
-                        filledFrames++;
-                    }
-
-                    VideoFrameData filled = VideoFrameData.CreateI420(
-                        width,
-                        height,
-                        VideoPlane.FromArray(y, width * bytes, height),
-                        VideoPlane.FromArray(u, chromaWidth * bytes, chromaHeight),
-                        VideoPlane.FromArray(v, chromaWidth * bytes, chromaHeight),
-                        frame.Timestamp,
-                        frame.FrameIndex,
-                        default,
-                        depth);
-                    Encode(encoder, filled, false, VideoPassLabel);
-                }
-                else
-                {
-                    Encode(encoder, cropped ? CropI420(frame, width, height) : frame, false, VideoPassLabel);
-                }
-
-                sink.Drain(encoder, writer, VideoPassLabel);
-                frames++;
-                Report(progress, frames, info.EstimatedFrameCount, ref lastPercent);
-            }
-
             cancellationToken.ThrowIfCancellationRequested();
-            Flush(encoder, VideoPassLabel);
-            sink.Drain(encoder, writer, VideoPassLabel);
-            writer.Complete();
+            pass.Write(frame);
+            frames++;
+            Report(progress, frames, info.EstimatedFrameCount, ref lastPercent);
         }
 
-        if (frames == 0)
-        {
-            throw new VideoAuthoringException(
-                "The video pass decoded no frames from '" + input + "', so there is no picture to write.");
-        }
-
-        if (keyFrames.Count != frames)
-        {
-            throw new VideoAuthoringException(
-                "The video pass encoded " + Number(frames) + " frame(s) and the AV1 encoder returned "
-                + Number(keyFrames.Count) + " packet(s); a master file needs exactly one packet per frame.");
-        }
+        cancellationToken.ThrowIfCancellationRequested();
+        pass.Complete();
 
         ShapedVideoFrameSource shaped = source as ShapedVideoFrameSource;
-        return new VideoPassResult(info, width, height, keyFrames, fill, filledFrames)
+        return new VideoPassResult(info, pass.Width, pass.Height, pass.KeyFrames, pass.Fill, pass.FilledFrames)
         {
             Shaping = shaping,
             Rotation = shaped != null ? shaped.Rotation : RotationAngle.None,
             TurnedWidth = shaped != null ? shaped.TurnedWidth : info.Width,
             TurnedHeight = shaped != null ? shaped.TurnedHeight : info.Height,
-            Widened = widened,
+            Widened = pass.Widened,
         };
     }
 
@@ -966,69 +910,33 @@ internal static class InProcessAuthoring
         int width = picture.Width;
         int height = picture.Height;
         int depth = video.BitDepth;
-        int bytes = depth > 8 ? 2 : 1;
-
-        VideoEncoderRequest encoderRequest = new VideoEncoderRequest
-        {
-            Width = width,
-            Height = height,
-            PixelLayout = VideoPixelLayout.Gray,
-            BitDepth = depth,
-            FrameRate = info.FrameRate,
-            Quality = QualityFor(video.ResolvedAlphaConstantRateFactor),
-            ColorRange = VideoColorRange.Full,
-            ColorMatrix = VideoColorMatrix.Unspecified,
-            ColorPrimaries = VideoColorPrimaries.Unspecified,
-            ColorTransfer = VideoColorTransfer.Unspecified,
-        };
-        encoderRequest.CodecOptions["cq-level"] = Number(video.ResolvedAlphaConstantRateFactor);
-
-        // REALTIME, because there forced key frames are EXACT: the good-quality usage also makes the frame after
-        // each forced key frame a key frame. The picture's own key frames already include that second one when
-        // it happens, and forcing exactly those here reproduces them one for one. No key frame of the encoder's
-        // own, so the forced ones are the only ones.
-        Av1EncoderOptions options = new Av1EncoderOptions
-        {
-            Usage = Av1EncoderUsage.Realtime,
-            CpuUsed = CpuUsedFor(video),
-            AutomaticKeyFrames = false,
-        };
 
         IReadOnlyList<bool> pictureKeys = picture.KeyFrames;
-        List<bool> keyFrames = new List<bool>(pictureKeys.Count);
-        PacketSink sink = new PacketSink(keyFrames);
         long frames = 0;
         int lastPercent = -1;
+        IReadOnlyList<bool> keyFrames;
 
-        using (Av1Encoder encoder = StartEncoder(encoderRequest, options, AlphaPassLabel))
-        using (IvfWriter writer = IvfWriter.CreateAv1(
-            ivfPath, width, height, (uint)info.FrameRate.Denominator, (uint)info.FrameRate.Numerator))
+        if (input == null)
         {
-            if (input == null)
-            {
-                VideoPlane plane = VideoPlane.FromArray(OpaquePlane(width, height, depth), width * bytes, height);
+            keyFrames = EncodeOpaqueAlpha(
+                video, width, height, info.FrameRate, CpuUsedFor(video), 0, pictureKeys, ivfPath, false, progress,
+                cancellationToken);
+            frames = pictureKeys.Count;
+        }
+        else
+        {
+            using AlphaPassEncoder pass = new AlphaPassEncoder(
+                video, width, height, info.FrameRate, CpuUsedFor(video), 0, ivfPath, false);
 
-                for (int index = 0; index < pictureKeys.Count; index++)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    VideoFrameData frame = VideoFrameData.CreateGray(
-                        width, height, plane, info.FrameRate.TimestampOf(index), index, default, depth);
-                    Encode(encoder, frame, pictureKeys[index], AlphaPassLabel);
-                    sink.Drain(encoder, writer, AlphaPassLabel);
-                    frames++;
-                    Report(progress, frames, pictureKeys.Count, ref lastPercent);
-                }
-            }
-            else
+            VideoSourceOptions sourceOptions = new VideoSourceOptions
             {
-                VideoSourceOptions sourceOptions = new VideoSourceOptions
-                {
-                    PixelLayout = VideoPixelLayout.I420,
-                    BitDepth = depth,
-                    IncludeAlpha = true,
-                };
+                PixelLayout = VideoPixelLayout.I420,
+                BitDepth = depth,
+                IncludeAlpha = true,
+            };
 
-                using IVideoFrameSource source = OpenPicture(engine, input, sourceOptions, picture.Shaping, true);
+            using (IVideoFrameSource source = OpenPicture(engine, input, sourceOptions, picture.Shaping, true))
+            {
                 byte[] opaque = null;
 
                 while (source.TryReadFrame(out VideoFrameData frame))
@@ -1045,45 +953,108 @@ internal static class InProcessAuthoring
 
                     if (frame.BitDepth != depth) frame = WidenTo(frame, depth, input);
 
-                    VideoPlane plane;
-                    if (frame.Layout == VideoPixelLayout.Gray)
-                    {
-                        // The shaped source has already made the plane - Gray from the alpha plane, opaque where
-                        // a frame had none.
-                        plane = CropPlane(frame.Y, width * bytes, height);
-                    }
-                    else if (frame.HasAlpha)
-                    {
-                        plane = CropPlane(frame.A, width * bytes, height);
-                    }
-                    else
-                    {
-                        opaque ??= OpaquePlane(width, height, depth);
-                        plane = VideoPlane.FromArray(opaque, width * bytes, height);
-                    }
-
-                    VideoFrameData gray = VideoFrameData.CreateGray(
-                        width, height, plane, frame.Timestamp, frame.FrameIndex, default, depth);
-                    Encode(encoder, gray, pictureKeys[(int)frames], AlphaPassLabel);
-                    sink.Drain(encoder, writer, AlphaPassLabel);
+                    VideoPlane plane = AlphaPlaneOf(frame, width, height, depth, ref opaque);
+                    pass.Write(plane, frame.Timestamp, frame.FrameIndex, pictureKeys[(int)frames]);
                     frames++;
                     Report(progress, frames, pictureKeys.Count, ref lastPercent);
                 }
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            Flush(encoder, AlphaPassLabel);
-            sink.Drain(encoder, writer, AlphaPassLabel);
-            writer.Complete();
+            pass.Complete();
+            keyFrames = pass.KeyFrames;
         }
 
-        string mismatch = DescribeLockStepMismatch(pictureKeys, frames, keyFrames);
+        RequireLockStep(pictureKeys, frames, keyFrames);
+    }
+
+    /// <summary>Refuses an alpha plane that is not in lock step with its picture, naming where they part.</summary>
+    /// <param name="pictureKeys">Whether each picture frame is a key frame.</param>
+    /// <param name="alphaFrames">How many frames the alpha pass read.</param>
+    /// <param name="alphaKeys">Whether each alpha frame it encoded is a key frame.</param>
+    /// <exception cref="VideoAuthoringException">The two do not agree frame for frame.</exception>
+    internal static void RequireLockStep(IReadOnlyList<bool> pictureKeys, long alphaFrames, IReadOnlyList<bool> alphaKeys)
+    {
+        string mismatch = DescribeLockStepMismatch(pictureKeys, alphaFrames, alphaKeys);
         if (mismatch != null)
         {
             throw new VideoAuthoringException(
                 "The alpha pass did not come out in lock step with the video pass: " + mismatch + " A master "
                 + "file pairs the two frame for frame, so nothing was written.");
         }
+    }
+
+    /// <summary>
+    /// Encodes a FULLY OPAQUE alpha plane, made without reading anything, frame for frame with a picture whose key
+    /// frames are known - what an alpha channel that was asked for (<see cref="AuthoringAlphaMode.Include" />) becomes
+    /// when the source has none.
+    /// </summary>
+    /// <param name="video">The picture settings: the alpha plane's rate factor and the bit depth.</param>
+    /// <param name="width">The encoded width.</param>
+    /// <param name="height">The encoded height.</param>
+    /// <param name="frameRate">The picture's frame rate.</param>
+    /// <param name="cpuUsed">The AV1 speed.</param>
+    /// <param name="threads">The encoder threads, 0 for the encoder's own choice.</param>
+    /// <param name="pictureKeys">Whether each picture frame is a key frame.</param>
+    /// <param name="ivfPath">Where the IVF goes.</param>
+    /// <param name="flushEachFrame">True to hand every frame to the operating system as soon as it is written.</param>
+    /// <param name="progress">Called with 0..100 as the pass advances, or null.</param>
+    /// <param name="cancellationToken">Stops the pass between frames.</param>
+    /// <returns>Whether each plane came out a key frame - for the lock-step check.</returns>
+    internal static IReadOnlyList<bool> EncodeOpaqueAlpha(
+        AuthoringVideoSettings video,
+        int width,
+        int height,
+        FrameRate frameRate,
+        int cpuUsed,
+        int threads,
+        IReadOnlyList<bool> pictureKeys,
+        string ivfPath,
+        bool flushEachFrame,
+        Action<int> progress,
+        CancellationToken cancellationToken)
+    {
+        int depth = video.BitDepth;
+        int bytes = depth > 8 ? 2 : 1;
+        int lastPercent = -1;
+
+        using AlphaPassEncoder pass = new AlphaPassEncoder(
+            video, width, height, frameRate, cpuUsed, threads, ivfPath, flushEachFrame);
+        VideoPlane plane = VideoPlane.FromArray(OpaquePlane(width, height, depth), width * bytes, height);
+
+        for (int index = 0; index < pictureKeys.Count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            pass.Write(plane, frameRate.TimestampOf(index), index, pictureKeys[index]);
+            Report(progress, index + 1, pictureKeys.Count, ref lastPercent);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        pass.Complete();
+        return pass.KeyFrames;
+    }
+
+    /// <summary>
+    /// The alpha plane of a frame, the size the alpha pass encodes: a Gray frame's luma (the in-process shaping
+    /// has already made the plane), an alpha-carrying frame's alpha plane, or - for a frame without one - a fully
+    /// opaque plane, made once and reused.
+    /// </summary>
+    /// <param name="frame">The frame, at the pass's depth.</param>
+    /// <param name="width">The encoded width.</param>
+    /// <param name="height">The encoded height.</param>
+    /// <param name="depth">The pass's depth.</param>
+    /// <param name="opaque">The opaque plane's samples, made on first need.</param>
+    /// <returns>A view of the plane, cropped to the encoded size.</returns>
+    internal static VideoPlane AlphaPlaneOf(VideoFrameData frame, int width, int height, int depth, ref byte[] opaque)
+    {
+        int bytes = depth > 8 ? 2 : 1;
+
+        // The shaped source has already made the plane - Gray from the alpha plane, opaque where a frame had none.
+        if (frame.Layout == VideoPixelLayout.Gray) return CropPlane(frame.Y, width * bytes, height);
+        if (frame.HasAlpha) return CropPlane(frame.A, width * bytes, height);
+
+        opaque ??= OpaquePlane(width, height, depth);
+        return VideoPlane.FromArray(opaque, width * bytes, height);
     }
 
     /// <summary>A fully opaque plane: every sample the depth's maximum (255, or 1023 little-endian).</summary>
@@ -1169,18 +1140,13 @@ internal static class InProcessAuthoring
         int sampleRate = source.Info.SampleRate;
         int channels = source.Info.Channels;
 
-        FlacEncoderOptions options = new FlacEncoderOptions
-        {
-            BitsPerSample = settings.FlacBitDepth,
-            CompressionLevel = FlacCompressionLevel,
-        };
-
         List<CbvAudioPacket> packets = new List<CbvAudioPacket>();
         long expectedFrames = duration > TimeSpan.Zero ? (long)(duration.TotalSeconds * sampleRate) : 0;
         int lastPercent = -1;
         byte[] header;
 
-        using (FlacPacketEncoder encoder = new FlacPacketEncoder(channels, sampleRate, options))
+        using (FlacPassEncoder encoder = new FlacPassEncoder(
+            settings, sampleRate, channels, (packet, sampleCount) => packets.Add(packet)))
         {
             float[] buffer = new float[AudioChunkFrames * channels];
             long framesRead = 0;
@@ -1189,25 +1155,13 @@ internal static class InProcessAuthoring
             while ((read = source.Read(buffer)) > 0)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                encoder.Encode(buffer.AsSpan(0, read * channels));
-                DrainFlac(encoder, sampleRate, packets);
+                encoder.Write(buffer.AsSpan(0, read * channels));
                 framesRead += read;
                 Report(progress, framesRead, expectedFrames, ref lastPercent);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            encoder.Finish();
-            DrainFlac(encoder, sampleRate, packets);
-            header = encoder.StreamHeader.ToArray();
-
-            string problem = DescribeFlacCodecPrivateProblem(
-                header, sampleRate, channels, settings.FlacBitDepth, encoder.FramesWritten);
-            if (problem != null)
-            {
-                throw new VideoAuthoringException(
-                    "The FLAC encoder's stream header cannot be stored as the track's codec-private data: " + problem
-                    + ".");
-            }
+            header = encoder.Complete();
         }
 
         if (packets.Count == 0)
@@ -1309,7 +1263,15 @@ internal static class InProcessAuthoring
     /// <param name="width">The decoded width.</param>
     /// <param name="height">The decoded height.</param>
     /// <returns>The note, or null.</returns>
-    internal static string DescribeCrop(int width, int height)
+    internal static string DescribeCrop(int width, int height) =>
+        DescribeCrop(width, height, "Set Video.FrameSize to choose the size yourself.");
+
+    /// <summary>The crop note with advice of the caller's own on how to avoid it.</summary>
+    /// <param name="width">The decoded width.</param>
+    /// <param name="height">The decoded height.</param>
+    /// <param name="advice">The closing sentence.</param>
+    /// <returns>The note, or null.</returns>
+    internal static string DescribeCrop(int width, int height, string advice)
     {
         bool column = (width & 1) != 0;
         bool row = (height & 1) != 0;
@@ -1321,7 +1283,7 @@ internal static class InProcessAuthoring
 
         return "the picture is " + Number(width) + "x" + Number(height) + ", and 4:2:0 AV1 needs even dimensions, so "
             + what + " cropped away (not resampled) and it was encoded at " + Number(EvenFloor(width)) + "x"
-            + Number(EvenFloor(height)) + ". Set Video.FrameSize to choose the size yourself.";
+            + Number(EvenFloor(height)) + ". " + advice;
     }
 
     /// <summary>Refuses a picture too small to crop to even dimensions - one pixel wide or high.</summary>
@@ -1373,14 +1335,6 @@ internal static class InProcessAuthoring
         return new VideoPlane(plane.Data, plane.Stride, rowLength, rows);
     }
 
-    private static void CopyRows(VideoPlane plane, byte[] target, int rowLength, int rows)
-    {
-        for (int row = 0; row < rows; row++)
-        {
-            plane.GetRow(row).Slice(0, rowLength).CopyTo(target.AsSpan(row * rowLength, rowLength));
-        }
-    }
-
     /// <summary>
     /// The contract check on the matrix an engine reports: <see cref="VideoSourceInfo.ColorMatrix" /> names the
     /// matrix of the samples the engine DELIVERS, and the video pass asks for 4:2:0 YUV, which the RGB (identity)
@@ -1404,7 +1358,13 @@ internal static class InProcessAuthoring
             + "This is a fault in the '" + engine.Name + "' engine, not in the source.");
     }
 
-    private static Av1Encoder StartEncoder(VideoEncoderRequest request, Av1EncoderOptions options, string label)
+    /// <summary>Loads the encoder package, creates an AV1 encoder and starts it, so a refused setting surfaces here.</summary>
+    /// <param name="request">The stream's settings.</param>
+    /// <param name="options">The AV1-specific settings.</param>
+    /// <param name="label">The pass, for messages.</param>
+    /// <returns>The started encoder; the caller disposes it.</returns>
+    /// <exception cref="VideoAuthoringException">The encoder could not be started.</exception>
+    internal static Av1Encoder StartEncoder(VideoEncoderRequest request, Av1EncoderOptions options, string label)
     {
         Av1Encoder encoder = null;
         try
@@ -1421,7 +1381,13 @@ internal static class InProcessAuthoring
         }
     }
 
-    private static void Encode(Av1Encoder encoder, VideoFrameData frame, bool forceKeyFrame, string label)
+    /// <summary>Hands one frame to an AV1 encoder, its failure reported as the pass's.</summary>
+    /// <param name="encoder">The encoder.</param>
+    /// <param name="frame">The frame.</param>
+    /// <param name="forceKeyFrame">True to make this frame a key frame.</param>
+    /// <param name="label">The pass, for messages.</param>
+    /// <exception cref="VideoAuthoringException">The encoder failed.</exception>
+    internal static void Encode(Av1Encoder encoder, VideoFrameData frame, bool forceKeyFrame, string label)
     {
         try
         {
@@ -1433,7 +1399,11 @@ internal static class InProcessAuthoring
         }
     }
 
-    private static void Flush(Av1Encoder encoder, string label)
+    /// <summary>Flushes an AV1 encoder, its failure reported as the pass's.</summary>
+    /// <param name="encoder">The encoder.</param>
+    /// <param name="label">The pass, for messages.</param>
+    /// <exception cref="VideoAuthoringException">The encoder failed.</exception>
+    internal static void Flush(Av1Encoder encoder, string label)
     {
         try
         {
@@ -1442,17 +1412,6 @@ internal static class InProcessAuthoring
         catch (VideoEncodingException ex)
         {
             throw new VideoAuthoringException("The " + label + " failed in the AV1 encoder: " + ex.Message, ex);
-        }
-    }
-
-    private static void DrainFlac(FlacPacketEncoder encoder, int sampleRate, List<CbvAudioPacket> packets)
-    {
-        while (encoder.TryReadPacket(out FlacPacket packet))
-        {
-            packets.Add(new CbvAudioPacket(
-                packet.Data.ToArray(),
-                TimeSpan.FromTicks(packet.FirstSample * TimeSpan.TicksPerSecond / sampleRate),
-                TimeSpan.FromTicks((long)packet.SampleCount * TimeSpan.TicksPerSecond / sampleRate)));
         }
     }
 
@@ -1468,52 +1427,4 @@ internal static class InProcessAuthoring
     }
 
     private static string Number(long value) => value.ToString(CultureInfo.InvariantCulture);
-
-    /// <summary>
-    /// Writes the encoder's packets to the IVF in frame-index order, recording each one's key-frame flag the way
-    /// the muxer will read it - from the AV1 bitstream, not from anything the encoder claims.
-    /// </summary>
-    private sealed class PacketSink
-    {
-        private readonly List<bool> keyFrames;
-        private Av1SequenceHeader sequenceHeader;
-
-        internal PacketSink(List<bool> keyFrames)
-        {
-            this.keyFrames = keyFrames;
-        }
-
-        internal void Drain(Av1Encoder encoder, IvfWriter writer, string label)
-        {
-            while (true)
-            {
-                EncodedVideoPacket packet;
-                try
-                {
-                    if (!encoder.TryReadPacket(out packet)) return;
-                }
-                catch (VideoEncodingException ex)
-                {
-                    throw new VideoAuthoringException("The " + label + " failed in the AV1 encoder: " + ex.Message, ex);
-                }
-
-                ReadOnlySpan<byte> data = packet.Data.Span;
-                if (sequenceHeader == null
-                    && Av1Bitstream.TryReadSequenceHeader(data, out Av1SequenceHeader header, out _, out _))
-                {
-                    sequenceHeader = header;
-                }
-
-                if (packet.FrameIndex != keyFrames.Count)
-                {
-                    throw new VideoAuthoringException(
-                        "The " + label + "'s AV1 encoder returned frame " + Number(packet.FrameIndex) + " where frame "
-                        + Number(keyFrames.Count) + " was due; a master file needs its frames in order.");
-                }
-
-                writer.WriteFrame(data, packet.FrameIndex);
-                keyFrames.Add(Av1Bitstream.IsKeyFrame(data, sequenceHeader));
-            }
-        }
-    }
 }

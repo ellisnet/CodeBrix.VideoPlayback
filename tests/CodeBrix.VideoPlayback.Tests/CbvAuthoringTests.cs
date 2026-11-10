@@ -270,4 +270,82 @@ public class CbvAuthoringTests
         //Assert
         act.Should().Throw<ArgumentException>();
     }
+
+    private static IEnumerable<CbvAudioPacket> FlacPackets(int count, Action enumerated = null, long shiftTicks = 0)
+    {
+        enumerated?.Invoke();
+        for (int i = 0; i < count; i++)
+        {
+            yield return new CbvAudioPacket(
+                SyntheticMasterMedia.MakeFlacPacket(i),
+                TimeSpan.FromTicks(shiftTicks + (long)SyntheticMasterMedia.FlacBlockSize * TimeSpan.TicksPerSecond * i / SyntheticMasterMedia.FlacSampleRate),
+                TimeSpan.FromTicks((long)SyntheticMasterMedia.FlacBlockSize * TimeSpan.TicksPerSecond / SyntheticMasterMedia.FlacSampleRate));
+        }
+    }
+
+    private static CbvAuthoringRequest FlacRequest(string name, CbvPacketAudioInput audio) => new CbvAuthoringRequest
+    {
+        OutputPath = SyntheticMedia.ScratchPath(name, "clip.cbvmaster"),
+        VideoIvfPath = TestAssets.Path("av1-video-only.ivf"),
+        PacketAudio = audio,
+    };
+
+    private static CbvPacketAudioInput FlacInput() =>
+        new CbvPacketAudioInput(VideoCodecIds.Flac, SyntheticMasterMedia.MakeFlacCodecPrivate(), SyntheticMasterMedia.FlacSampleRate, SyntheticMasterMedia.FlacChannels);
+
+    [Fact]
+    public void Write_with_a_packet_source_writes_the_same_bytes_as_packets_in_memory()
+    {
+        //Arrange
+        CbvPacketAudioInput inMemory = FlacInput();
+        foreach (CbvAudioPacket packet in FlacPackets(40)) inMemory.Packets.Add(packet);
+        CbvPacketAudioInput streamed = FlacInput();
+        int enumerations = 0;
+        streamed.PacketSource = FlacPackets(40, () => enumerations++);
+
+        //Act
+        CbvAuthoringResult fromMemory = CbvAuthoring.Write(FlacRequest("cbv-packets-in-memory", inMemory));
+        CbvAuthoringResult fromSource = CbvAuthoring.Write(FlacRequest("cbv-packets-from-source", streamed));
+
+        //Assert
+        File.ReadAllBytes(fromSource.Path).Should().Equal(File.ReadAllBytes(fromMemory.Path));
+        fromSource.AudioPacketCount.Should().Be(40);
+        enumerations.Should().Be(2);
+    }
+
+    [Fact]
+    public void Write_refuses_packets_and_a_packet_source_together()
+    {
+        //Arrange
+        CbvPacketAudioInput audio = FlacInput();
+        audio.Packets.Add(new CbvAudioPacket(SyntheticMasterMedia.MakeFlacPacket(0), TimeSpan.Zero, TimeSpan.FromMilliseconds(96)));
+        audio.PacketSource = FlacPackets(3);
+
+        //Act
+        Action write = () => CbvAuthoring.Write(FlacRequest("cbv-packets-and-source", audio));
+
+        //Assert
+        write.Should().Throw<ArgumentException>().WithMessage("*both Packets and a PacketSource*");
+    }
+
+    [Fact]
+    public void Write_refuses_a_packet_source_that_changes_between_its_two_reads()
+    {
+        //Arrange
+        int enumerations = 0;
+        CbvPacketAudioInput audio = FlacInput();
+        audio.PacketSource = Changing();
+
+        IEnumerable<CbvAudioPacket> Changing()
+        {
+            enumerations++;
+            foreach (CbvAudioPacket packet in FlacPackets(5, shiftTicks: enumerations == 1 ? 0 : 1)) yield return packet;
+        }
+
+        //Act
+        Action write = () => CbvAuthoring.Write(FlacRequest("cbv-packets-changing", audio));
+
+        //Assert
+        write.Should().Throw<VideoPlaybackException>().WithMessage("*changed while the file was being written*");
+    }
 }

@@ -33,6 +33,11 @@ CbvAuthor.TryVerifyTools answers false with the same sentence. There is no
 fallback: this package does not reference the ffmpeg package and never picks an
 engine for the process.
 
+THE ONE EXCEPTION: THE LIVE WRITER. LiveAuthoringWriter (namespace
+CodeBrix.VideoPlayback.Authoring.Live) is handed its frames and samples by the
+application, decodes nothing, runs no ffmpeg and needs NO engine - see THE LIVE
+WRITER. The rule above is for the file-fed entry points only.
+
 WHY. The ffmpeg command lines of the WebM-profile and bespoke flavours (and the
 optional prepare pass) are composed here but RUN through the registered
 engine's external tools (CodeBrix.VideoProcessing.Core.Tools - the ffmpeg
@@ -71,18 +76,23 @@ master flavour, with the source's ALPHA CHANNEL and LOSSLESS sound.
        can decode)           encodes and muxes, in
                              process)
 
-THIS IS A DEVELOPER-MACHINE LIBRARY, AND THAT IS NOT A DISCLAIMER - IT IS THE
-DESIGN. Its WebM-profile and bespoke flavours launch ffmpeg as a child process,
-so they expect an encoder to be sitting on the machine. (The master flavour is
+    live frames + sound ─► LiveAuthoringWriter ─────► .webm / .cbv /
+      (WriteFrame /         (no engine, no ffmpeg:    .cbvmaster - any
+       WriteAudio, e.g.      CodeBrix encodes and      of the three
+       from a webcam)        muxes, in process)        flavours
+
+WHAT EACH ENTRY POINT NEEDS ON THE MACHINE. The file-fed WebM-profile and
+bespoke flavours launch ffmpeg as a child process, so they expect an encoder to
+be sitting on the machine. (The master flavour is
 the exception: it decodes through whichever video-processing engine the
 application registered and encodes in process, so it also runs where there is
 no ffmpeg - see THE MASTER FLAVOUR. The other two flavours do the same with
 Video.Encoder = Av1Package, or when ffmpeg is not there - see THE BESPOKE
-FLAVOUR IN PROCESS and THE WEBM-PROFILE FLAVOUR IN PROCESS.) An application that PLAYS video needs
-none of that: it needs CodeBrix.VideoPlayback, a decoder package and,
-optionally, a presenter. Put this package in your build tool, your asset
-pipeline, your content-authoring utility - never in the thing you ship to a
-customer.
+FLAVOUR IN PROCESS and THE WEBM-PROFILE FLAVOUR IN PROCESS.) An application that only PLAYS video
+needs none of that: it needs CodeBrix.VideoPlayback, a decoder package and,
+optionally, a presenter. The file-fed entry points expect ffmpeg (and a
+registered engine) on the machine they run on; the live writer launches nothing
+and needs nothing installed (see THE LIVE WRITER).
 
 WHAT IT ACTUALLY DOES, AND WHY THE SHAPE IS WHAT IT IS
 
@@ -153,7 +163,8 @@ lossless sound), CodeBrix.Audio.Vorbis (the bespoke flavour's sound when it is
 encoded in process) and CodeBrix.Audio.Opus, for its ENCODER only (the
 WebM-profile flavour's sound when it is encoded in process). No SkiaSharp, no
 decoder, no presenter, and nothing is ever registered for playback: this library
-writes files, it does not play them or draw them.
+writes files, it does not play them or draw them. The live writer uses the same
+four encoder packages and the core's muxers, and nothing else.
 
 Target framework: .NET 10 or later. License: MIT.
 
@@ -200,10 +211,8 @@ a missing SVT-AV1 (libsvtav1), the default AV1 encoder, which the Windows
 "essentials" builds do not carry. A missing encoder is a warning, never a failed
 check: see AV1 WITHOUT SVT-AV1 under VideoAuthoringRequest.
 
-WHAT NOT TO INSTALL. Nothing else. In particular this package must not appear in
-an application that plays video: ffmpeg's own binaries carry licences that the
-whole point of this family is to keep out of a shipped app, and they stay on the
-developer's machine.
+WHAT NOT TO INSTALL. Nothing else. An application that only plays video does not
+need this package at all.
 
 
 KEY NAMESPACES / USINGS
@@ -217,6 +226,9 @@ KEY NAMESPACES / USINGS
     using CodeBrix.VideoPlayback.Authoring.Presets;   // the device-class table
     using CodeBrix.VideoPlayback.Authoring.Commands;  // AuthoringCommand, AuthoringProgress
     using CodeBrix.VideoPlayback.Authoring.Export;    // VideoExporter, VideoExportRequest, ExportBackdrop
+    using CodeBrix.VideoPlayback.Authoring.Live;      // LiveAuthoringWriter, LiveAuthoringRequest,
+                                                      //   LiveVideoSettings, LiveAuthoringStatus,
+                                                      //   LiveAuthoringResult
 
 And, from the playback library, for the types this one borrows rather than
 duplicates:
@@ -1030,6 +1042,254 @@ THE WEBM-PROFILE FLAVOUR IN PROCESS (Mode1 without ffmpeg)
   package and CodeBrix.Audio.Opus with CodeBrixAudioOpus.Register().
 
 
+THE LIVE WRITER (LiveAuthoringWriter - frames and sound pushed in as they arrive)
+==================================================================================
+For an application that HOLDS live raw frames - a webcam, a screen grab, a
+renderer - and live sound, and wants a CodeBrix Video file of them written as
+they arrive. Any of the three flavours: Mode1 (WebMProfile, AV1 + Opus), Mode2
+(Bespoke, AV1 + Vorbis), Mode3 (Master, AV1 + FLAC or silent, with an alpha
+plane when the frames carry one).
+
+    using CodeBrix.VideoPlayback.Authoring;
+    using CodeBrix.VideoPlayback.Authoring.Live;
+    using CodeBrix.VideoProcessing.Core.Frames;   // VideoFrameData
+    using CodeBrix.VideoProcessing.Core.Media;    // FrameRate, VideoColorMatrix
+
+    LiveAuthoringRequest request = new LiveAuthoringRequest
+    {
+        Flavour = VideoAuthoringFlavour.WebMProfile,   // Mode1, the default
+        OutputPath = "recording.webm",
+        Width = 1280,                                   // every frame's size
+        Height = 720,
+        FrameRate = new FrameRate(30, 1),               // CONSTANT; required
+        ColorMatrix = VideoColorMatrix.Bt601,           // the frames' own tags
+    };
+    request.Video.KeyframeIntervalFrames = 60;          // a key frame every 2 s
+    request.Audio.SampleRateHz = 48000;                 // what WriteAudio is given
+    request.Audio.Channels = 1;
+    request.Audio.BitrateKilobitsPerSecond = 64;
+    request.RealTimeStatusChanged = status => Console.WriteLine(status);
+
+    using LiveAuthoringWriter writer = new LiveAuthoringWriter(request);
+    // camera thread:       writer.WriteFrame(frame);       // I420, 8-bit
+    // microphone thread:   writer.WriteAudio(samples);     // interleaved float
+    LiveAuthoringResult result = writer.Finish();          // the file is complete
+    Console.WriteLine(result);              // the file, its profile verdict, the figures
+
+  It is shaped like a video-processing engine's standard writer
+  (IStandardVideoWriter): create, WriteFrame / WriteAudio, Finish, Dispose.
+
+  WHAT IT NEEDS: NOTHING REGISTERED AND NOTHING INSTALLED. No video-processing
+  engine and no ffmpeg - nothing is decoded. The picture, the alpha plane and the
+  sound are encoded in process by the AV1, Opus, Vorbis and FLAC encoder packages
+  this package already references, and the file is written by the playback
+  library's own muxers. It runs on any platform those encoders support.
+
+  THE RULES ARE THE FLAVOURS' OWN - the same code the file-fed in-process passes
+  run: the same AV1 colour and alpha passes, the same Opus, Vorbis and FLAC passes,
+  the same muxers, the same streamable-profile check, and the same refusals before
+  anything is written (Opus in a bespoke file, FLAC outside a master, Vorbis in a
+  WebM document, more than two Opus channels, a Vorbis bit rate outside the band,
+  a malformed language tag, SubRip in a WebM-profile file, Audio.Silent or ten
+  bits outside a master, an odd size cropped to even with a note). A live file is
+  the same kind of file CbvAuthor.Write writes in process, and plays with the same
+  packages.
+
+LiveAuthoringRequest - one recording's worth of decisions
+    VideoAuthoringFlavour Flavour        WebMProfile (default) | Bespoke | Master
+    string OutputPath                    overwritten when the recording finishes
+    int Width, Height                    EVERY frame's size; odd -> cropped to even
+    FrameRate FrameRate                  required; the recording is constant-rate
+    VideoColorRange ColorRange           Limited (default) | Full
+    VideoColorMatrix ColorMatrix         Unspecified (default); Rgb is refused
+    VideoColorPrimaries ColorPrimaries   Unspecified (default)
+    VideoColorTransfer ColorTransfer     Unspecified (default)
+    LiveVideoSettings Video              the picture - see below
+    AuthoringAudioSettings Audio         the same settings as a file-fed request;
+                                         SampleRateHz and Channels are the format
+                                         of the samples WriteAudio is handed
+    IList<AuthoringCaptionInput> Captions, string ChaptersPath, string Title,
+    AuthoringContainerFormat Container, bool CuesToFront,
+    bool RequireNoExtraPlaybackPackages, bool ValidateProfile,
+    bool FailWhenProfileFails            exactly as on VideoAuthoringRequest; the
+                                         caption and chapter files are read when
+                                         the recording finishes
+    string TemporaryFolder               where the intermediates go; null (the
+                                         default) = the OUTPUT's folder
+    TimeSpan RealTimeWindow              1 second by default
+    Action<LiveAuthoringStatus> RealTimeStatusChanged
+  The writer takes its own copy of the request; changing it afterwards changes
+  nothing (writer.Request is the copy).
+
+LiveVideoSettings - the picture
+    Av1EncoderUsage Usage                Realtime (default) | GoodQuality | AllIntra
+    int CpuUsed                          0..9; 8 by default (DefaultCpuUsed - the
+                                         AV1 encoder's own real-time speed)
+    int Threads                          0 (default) = processor count, capped at 16
+    int ConstantRateFactor               0..63; 30 by default (the cq-level)
+    int KeyframeIntervalFrames           0 (default) leaves it to the encoder
+    string TrackName
+    AuthoringAlphaMode Alpha             master only: Auto (default) | Include | Exclude
+    bool FillTransparentPixels           true by default; master with alpha only
+    int? AlphaConstantRateFactor         null = six below ConstantRateFactor
+    int BitDepth                         8 (default) or 10 (master only)
+  Everything from ConstantRateFactor down means what it means in
+  AuthoringVideoSettings and is checked by the same setters. A recording that
+  will be scrubbed wants a key frame every second or two: the encoder's own
+  default interval is long. The alpha plane is always encoded in real-time usage
+  (only there are its forced key frames exact), at the same CpuUsed and Threads.
+
+LiveAuthoringWriter
+    new LiveAuthoringWriter(request)     checks every rule, creates the recording
+                                         file and the intermediates, starts the
+                                         sound encoder (the picture's starts with
+                                         the first frame)
+    void WriteFrame(in VideoFrameData frame)
+    void WriteAudio(ReadOnlySpan<float> interleaved)
+    LiveAuthoringResult Finish()         once; a second call returns the same result
+    void Dispose()
+    LiveAuthoringRequest Request         the writer's own copy
+    string RecordingPath                 the recording file (see CRASH RECOVERY)
+    long FramesWritten, AudioFramesWritten
+    LiveAuthoringStatus Status           a snapshot, at any moment
+    static LiveAuthoringResult Recover(string recordingPath)
+    static string RecordingPathFor(LiveAuthoringRequest request)
+    static IReadOnlyList<string> FindUnfinishedRecordings(string folder)
+
+  FRAMES go in presentation order, one call per frame: I420 (planar 4:2:0) at the
+  request's Width and Height, 8-bit - or 10-bit for a 10-bit master, where 8-bit
+  frames are widened and the result says so. Anything else is an
+  ArgumentException and the recording goes on. The frame's Timestamp and
+  FrameIndex are NOT used: frame N is at FrameRate.TimestampOf(N). A master takes
+  its alpha plane from the frame's A plane; the other flavours ignore one. The
+  frame's memory may be reused as soon as WriteFrame returns.
+
+  SOUND goes in as interleaved 32-bit float samples, in [-1, 1], at
+  Audio.SampleRateHz in Audio.Channels, in as many calls as you like; the length
+  must be a multiple of the channel count (ArgumentException otherwise). The
+  sound starts with the first frame and its samples are laid end to end. Opus
+  codes at 48000 Hz and resamples anything else on the way in (a note says so);
+  Vorbis and FLAC are written at the rate given. With Audio.Include = false (or a
+  master with Audio.Silent = true) WriteAudio is an InvalidOperationException.
+  Feed pictures and sound roughly in step; the containers interleave them when
+  the file is finished. Keeping the microphone's clock in step with the camera's
+  is the caller's job: the writer neither stretches nor trims the sound.
+
+  FINISH flushes the encoders, completes the intermediates, muxes the file,
+  deletes the intermediates and the recording file, and reads the file back for
+  the streamable profile. It throws InvalidOperationException, changing nothing,
+  when no frame was written, or when a recording with sound was given none
+  (write some - silence will do - or author with Audio.Include = false).
+
+  THREADS. Calls are serialized, so a camera thread may call WriteFrame while a
+  microphone thread calls WriteAudio; each waits while the other encodes.
+
+  CONSTANT FRAME RATE, AND NO CALLER TIMESTAMPS. The AV1 encoder numbers its
+  frames itself, and both the bespoke container and the WebM muxer state one
+  frame duration per track, read from the intermediate's time base - so a
+  variable frame rate is not offered. Hold the rate yourself: repeat a frame for
+  one the camera missed, drop one when it delivers too many.
+
+  REAL TIME. The defaults are the AV1 encoder's real-time usage at its real-time
+  speed, which is what a live source needs. LiveAuthoringStatus says how it is
+  going:
+    FramesWritten, AudioFramesWritten, RecordedDuration, AudioDuration
+    FrameDuration                        the real-time budget per frame
+    ProcessingTime                       time spent in WriteFrame + WriteAudio
+    AverageFrameProcessingTime           over the whole recording
+    RecentFrameProcessingTime            over the window
+    LongestFrameProcessingTime
+    RealTimeFactor                       window media time / window processing time:
+                                         above 1 keeps up, below 1 falls behind
+    IsBehindRealTime                     the window took longer than it lasts
+    TimesFellBehind, WindowFrames
+  Each frame is charged its own WriteFrame plus every WriteAudio since the
+  previous frame, so the sound counts against the picture's budget. The window is
+  RealTimeWindow's worth of frames (one second by default); nothing is judged
+  before it has filled. RealTimeStatusChanged is called - on the writing thread -
+  whenever IsBehindRealTime changes, both ways. THE WRITER NEVER DROPS A FRAME: a
+  frame handed over is a frame written. What to do when it falls behind is the
+  caller's decision - drop frames before WriteFrame, record a smaller frame, raise
+  Video.CpuUsed, or record now and author later.
+
+  CRASH RECOVERY. While the recording runs, everything goes to intermediate files
+  in TemporaryFolder (by default the output's own folder - NOT the system's
+  temporary folder, which a restart may clear), named after the output:
+    <name>.live-recording          the recording file: the request, as text
+    <name>.live.video.ivf          the picture, AV1 in IVF
+    <name>.live.alpha.ivf          a master's alpha plane from the frames
+    <name>.live.audio.packets      the Opus (Mode1) or FLAC (Mode3) packets, in
+                                   an append-only journal, each one checksummed
+    <name>.live.audio.ogg          the Vorbis sound (Mode2, or Vorbis in a
+                                   Matroska document)
+  Every frame and every packet is handed to the operating system as it is
+  written, and the files can be read (copied) while the recording runs. If the
+  process dies, they stay, and
+      LiveAuthoringResult result = LiveAuthoringWriter.Recover(recordingPath);
+  completes the file from every WHOLE frame and packet they hold - a partly
+  written last frame, Ogg page or packet is cut off, a master's picture and alpha
+  plane are cut to the frames both hold - exactly as Finish would have, with
+  result.Recovered = true and a note saying what was kept and cut. It needs no
+  engine either. A master's fully opaque plane (Alpha = Include on frames without
+  one) is made during recovery. A sound intermediate with no whole packet gives a
+  file without sound, and a note. The recovered status's timing figures are zero.
+  FindUnfinishedRecordings(folder) lists what to recover at start-up, and
+  RecordingPathFor(request) says where a request's recording file would be. A new
+  writer for an output whose recording file is still there is REFUSED - recover
+  it, or delete it and its ".live." files, first.
+  HOW MUCH A CRASH COSTS: nothing of the picture or of the Opus and FLAC sound
+  beyond what was being written at that instant. The Vorbis encoder hands over
+  whole Ogg pages of a few kilobytes, so a crash can also cost the Vorbis sound
+  of the last page not yet completed. A power cut can cost more: what the
+  operating system had not yet written out is lost, and the rest is recovered
+  the same way.
+
+  DISPOSE WITHOUT FINISH ABANDONS the recording - the encoders are stopped and
+  the intermediates and the recording file deleted (no output was written) -
+  exactly as a standard writer abandons its file. A process that dies does not
+  dispose, which is what leaves the files behind. AFTER A FAILURE - a WriteFrame,
+  a WriteAudio or a Finish that threw a VideoAuthoringException - the files are
+  KEPT (the message names Recover and the recording file), any partly written
+  output is deleted, and every later WriteFrame, WriteAudio or Finish is an
+  InvalidOperationException. Fix the cause (a caption file that went missing, a
+  full disk) and Recover.
+
+  ALPHA IN A LIVE MASTER. The FIRST frame decides, by the master's own rules:
+  Auto carries an alpha plane when the first frame has an A plane, and otherwise
+  writes none, with the note the file-fed master writes for a source without
+  alpha; Include always carries one - a FULLY OPAQUE plane, made when the
+  recording finishes, when the frames have none; Exclude never does. With alpha
+  from the frames, fully transparent pixels are filled (FillTransparentPixels),
+  a frame without an A plane gets an opaque one, and the plane is encoded with
+  its key frames forced onto the picture's, then checked for lock step.
+
+  THE RESULT. LiveAuthoringResult:
+    VideoAuthoringResult Authoring       the same type CbvAuthor.Write returns:
+                                         OutputPath, SizeInBytes, Flavour,
+                                         Commands (the passes as settings lines,
+                                         "<- live frames" / "<- live audio"),
+                                         Profile, Mux / MatroskaMux, Notes, Elapsed
+    LiveAuthoringStatus Status           the final figures
+    bool Recovered
+    OutputPath, PassesProfile, Notes     shortcuts into Authoring
+  A file that was written but fails the profile throws, with
+  FailWhenProfileFails, as CbvAuthor.Write does, and is left where it is.
+
+  LONG RECORDINGS. The finishing mux reads the intermediates back from disk a
+  chunk at a time in every flavour (the master's FLAC packets stay in their
+  journal until the muxer takes them), so finishing an hours-long recording
+  needs no more memory than finishing a short one - only disk for the
+  intermediates and the finished file. A FLAC master is many times larger than
+  a lossy file; on weak hardware, record Mode1 or Mode2 live and author the
+  master later.
+
+  WHAT IT DOES NOT DO: no frame size, frame rate, colour grade or rotation (it
+  encodes the frames it is handed, at the rate stated - shape them first); no
+  NV12, RGBA or 4:4:4 frames (convert to I420); no variable frame rate; no
+  dropping; no audio drift correction; no captions or chapters that arrive during
+  the recording (they are files, read at the end).
+
+
 WHAT IS TAKEN FROM THE SOURCE, AND WHAT IS LEFT BEHIND
 ======================================================
 The source contributes its PICTURE and its SOUND - the first video stream and
@@ -1410,9 +1670,26 @@ PERFORMANCE TIPS
 
 COMMON PITFALLS TO AVOID
 ========================
-  * DO NOT SHIP THIS PACKAGE IN AN APPLICATION. It expects an ffmpeg on the
-    machine, and ffmpeg's binaries carry the licences this family exists to keep
-    out of a shipped app. Playing needs CodeBrix.VideoPlayback and a decoder.
+  * DO NOT EXPECT THE FILE-FED ENTRY POINTS TO WORK WITHOUT FFMPEG. They drive
+    the ffmpeg on the machine through the registered engine; where there is no
+    ffmpeg, use the in-process encoders or the live writer. Playing needs
+    CodeBrix.VideoPlayback and a decoder, not this package.
+
+  * DO NOT HAND THE LIVE WRITER CAMERA TIMESTAMPS AND EXPECT THEM KEPT. The
+    recording is constant-rate: frame N is at FrameRate.TimestampOf(N). Repeat or
+    drop frames yourself to hold the rate.
+
+  * DO NOT PUT A LIVE RECORDING'S TemporaryFolder ON A FOLDER A RESTART CLEARS.
+    The intermediates are what a crashed recording is recovered from; by default
+    they go beside the output.
+
+  * DO NOT DISPOSE A LIVE WRITER YOU MEANT TO KEEP. Dispose without Finish
+    abandons the recording and deletes its files. Call Finish first.
+
+  * DO NOT IGNORE IsBehindRealTime. The live writer never drops a frame, so a
+    recording that stays behind real time falls further and further behind the
+    camera. Drop frames before WriteFrame, lower the frame size or raise
+    Video.CpuUsed.
 
   * DO NOT EXPECT A SOURCE'S OWN SUBTITLES OR CHAPTERS TO COME THROUGH. They
     never do, in either flavour; captions come from Captions and chapters from
@@ -1541,6 +1818,9 @@ WHAT THIS PACKAGE DOES NOT DO
   * IT DOES NOT TONE-MAP HDR. A high-dynamic-range source is encoded as it is
     found; the playback family presents it as BT.709 with one logged warning.
 
+  * IT DOES NOT CAPTURE. The live writer is handed frames and samples; talking to
+    a camera or a microphone belongs to the application (or a capture library).
+
   * IT DOES NOT PROBE YOUR SOURCE FOR YOU. Where a decision needs the source's
     duration - progress reporting - you supply it. FFProbe.Analyse, from the
     video-processing package, is one call away.
@@ -1621,4 +1901,14 @@ HEVC instead of H.264                 request.Codec = VideoExportCodec.Hevc (eng
 Composite a master over a picture     request.Backdrop = ExportBackdrop.FromImage("bg.png")
 Composite a master over a video       request.Backdrop = ExportBackdrop.FromVideo("bg.mp4")
 Export the picture only               request.IncludeAudio = false
+Record live frames + sound to a file  new LiveAuthoringWriter(new LiveAuthoringRequest
+                                        { OutputPath, Width, Height, FrameRate });
+                                        WriteFrame / WriteAudio; Finish()
+  ... as a bespoke .cbv / a master      request.Flavour = Bespoke / Master
+Know when live encoding falls behind  writer.Status.IsBehindRealTime, or
+                                        request.RealTimeStatusChanged
+Trade quality for live speed          request.Video.CpuUsed (0..9, 8 by default)
+Complete a recording after a crash    LiveAuthoringWriter.Recover(recordingPath)
+Find recordings left unfinished       LiveAuthoringWriter.FindUnfinishedRecordings(folder)
+Abandon a recording                   writer.Dispose() without Finish()
 ================================================================================
