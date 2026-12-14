@@ -37,7 +37,7 @@ because it needs the .NET Android workload.
 ```bash
 cd samples/VideoAuthoringAndroidProof
 dotnet build VideoAuthoringAndroidProof.csproj -c Release
-adb -s <serial> install -r bin/Release/net10.0-android36.1/com.codebrix.videoplayback.authoringproof-Signed.apk
+adb -s <serial> install -r bin/Release/net11.0-android37.1/com.codebrix.videoplayback.authoringproof-Signed.apk
 adb -s <serial> logcat -c
 adb -s <serial> shell monkey -p com.codebrix.videoplayback.authoringproof -c android.intent.category.LAUNCHER 1
 adb -s <serial> logcat -s VAProof

@@ -69,7 +69,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="CodeBrix.Audio.Core.MitLicenseForever" Version="1.0.283.1382" />
+    <PackageReference Include="CodeBrix.Audio.Core.MitLicenseForever" Version="1.0.340.1438" />
   </ItemGroup>
 
   <ItemGroup>

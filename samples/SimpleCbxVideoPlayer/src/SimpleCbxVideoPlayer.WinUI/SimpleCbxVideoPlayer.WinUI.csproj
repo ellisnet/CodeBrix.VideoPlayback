@@ -50,7 +50,7 @@
 
   <ItemGroup>
     <!-- The "Simple" MVVM toolkit (SimpleViewModel, SimpleCommand, SimpleServiceResolver) for WinUI -->
-    <PackageReference Include="CodeBrix.Platform.WinUI.ApacheLicenseForever" Version="1.0.193.1013" />
+    <PackageReference Include="CodeBrix.Platform.WinUI.ApacheLicenseForever" Version="1.0.254.253" />
     <!-- The concrete generic host SimpleServiceResolver builds its container from; the toolkit
          package itself depends on the .Abstractions only -->
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.11" />
