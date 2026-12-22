@@ -810,7 +810,7 @@ public class SkiaVideoPresenterTests
     }
 
     [Fact]
-    public void A_chain_in_the_presenter_composes_to_what_the_core_engine_composes()
+    public void A_chain_in_the_presenter_composes_to_what_the_effect_composer_composes()
     {
         //Arrange - the same two layers, once through the presenter and once through the core
         Lut3D first = TestLuts.Scale(17, 0.75f);
@@ -828,9 +828,7 @@ public class SkiaVideoPresenterTests
 
         //Act
         Lut3D fromPresenter = presenter.GetResultantLut();
-        Lut3D fromCore = LutComposer.Compose(
-            new[] { new LutLayer(first, 80d), new LutLayer(second, 40d) },
-            new LutComposerOptions { OutputSize = 33 });
+        Lut3D fromCore = EffectComposer.Compose(presenter.Effects, 33);
 
         //Assert - one implementation of the arithmetic, so these are equal and not merely close
         fromPresenter.Size.Should().Be(33);

@@ -43,6 +43,10 @@ public class ManagedVersusFFmpegShapingTests
         { "rotate-180", 0, 0, 0, 0d, 0d },
         { "rotate-270", 0, 0, 0, 0d, 0d },
         { "rotate-90-10-bit-alpha", 0, 0, 0, 0d, 0d },
+        { "mirror", 0, 0, 0, 0d, 0d },
+        { "mirror-90", 0, 0, 0, 0d, 0d },
+        { "mirror-180", 0, 0, 0, 0d, 0d },
+        { "mirror-270-10-bit-alpha", 0, 0, 0, 0d, 0d },
         { "scale-down-lanczos", 2, 2, 0, 0.2d, 0.2d },
         { "scale-up-lanczos", 4, 2, 0, 0.1d, 0.1d },
         { "scale-down-bilinear", 2, 2, 0, 0.2d, 0.2d },
@@ -98,6 +102,46 @@ public class ManagedVersusFFmpegShapingTests
         difference.LumaMean.Should().BeLessThanOrEqualTo(lumaMean, difference.ToString());
         difference.ChromaMean.Should().BeLessThanOrEqualTo(chromaMean, difference.ToString());
     }
+
+    [Fact]
+    public void A_mirrored_source_with_nothing_else_to_do_is_set_upright_on_both_engines()
+    {
+        //Arrange
+        SyntheticSource.SkipWithoutFFmpeg();
+        using WorkFolder work = new WorkFolder("mirrored-end-to-end");
+        SyntheticClip clip = new SyntheticClip(128, 72, mirrored: true);
+        VideoAuthoringRequest request = Request(clip, work, video => video.Alpha = AuthoringAlphaMode.Exclude);
+        VideoAuthoringRequest asStored = Request(clip, work, video => video.AutoRotate = false);
+        asStored.Video.Alpha = AuthoringAlphaMode.Exclude;
+        asStored.OutputPath = work.File("stored.cbvmaster");
+        request.Audio.Include = false;
+        asStored.Audio.Include = false;
+        VideoAuthoringResult managed;
+
+        //Act
+        bool reported;
+        using (var source = CodeBrix.VideoProcessing.CodeBrixVideoProcessing.Processor.OpenVideo(request.SourcePath)) reported = source.Info.IsMirrored;
+        VideoAuthoringResult ffmpeg = CbvAuthor.Write(request);
+        List<ShapedFrames.Snapshot> ffmpegFrames = MasterFrameDecoder.Decode(ffmpeg.OutputPath, out _);
+        System.IO.File.Delete(ffmpeg.OutputPath);
+        using (EngineScope.Use(new SyntheticEngine(clip))) managed = CbvAuthor.Write(request);
+        List<ShapedFrames.Snapshot> managedFrames = MasterFrameDecoder.Decode(managed.OutputPath, out _);
+        VideoAuthoringResult stored = CbvAuthor.Write(asStored);
+        List<ShapedFrames.Snapshot> storedFrames = MasterFrameDecoder.Decode(stored.OutputPath, out _);
+
+        //Assert
+        reported.Should().BeTrue();
+        ffmpeg.Commands[0].Label.Should().Be("prepare pass");
+        managed.Commands[0].Arguments.Should().Be("flip vertical");
+        stored.Commands[0].Label.Should().Be("video pass");
+        ShapedFrames.Compare(managedFrames, ffmpegFrames).LumaWorst.Should().BeLessThanOrEqualTo(2);
+
+        // The clip's luma rises from top to bottom, so an upright (flipped) picture is brighter at the top.
+        (Row(managedFrames[0], 0) > Row(managedFrames[0], 71) + 100).Should().BeTrue();
+        (Row(storedFrames[0], 71) > Row(storedFrames[0], 0) + 100).Should().BeTrue();
+    }
+
+    private static int Row(ShapedFrames.Snapshot frame, int row) => frame.Y[(row * frame.Width) + 64];
 
     [Fact]
     public void Encoder_mode_halving_keeps_the_same_frames_on_both_paths()
@@ -178,6 +222,18 @@ public class ManagedVersusFFmpegShapingTests
             case "rotate-90-10-bit-alpha":
                 configure = video => { };
                 return (new SyntheticClip(128, 72, bitDepth: 10, alpha: true, rotationDegrees: 90), true);
+            case "mirror":
+                configure = video => { };
+                return (new SyntheticClip(128, 72, mirrored: true), false);
+            case "mirror-90":
+                configure = video => { };
+                return (new SyntheticClip(128, 72, rotationDegrees: 90, mirrored: true), false);
+            case "mirror-180":
+                configure = video => { };
+                return (new SyntheticClip(128, 72, rotationDegrees: 180, mirrored: true), false);
+            case "mirror-270-10-bit-alpha":
+                configure = video => { };
+                return (new SyntheticClip(128, 72, bitDepth: 10, alpha: true, rotationDegrees: 270, mirrored: true), true);
             case "scale-down-lanczos":
                 configure = video => video.FrameSize = AuthoringFrameSize.Exact(96, 54);
                 return (new SyntheticClip(128, 72), false);

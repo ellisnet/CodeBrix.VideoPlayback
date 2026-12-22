@@ -263,16 +263,6 @@ does, and without it every one of them fails to load the native library. The
 LIBRARY never takes that reference. The authoring test project does not need it:
 its sessions are built with PlayAudio false and open no device.
 
-THE SKIP-MARKED FLAC DECODE TESTS. A master file's sound is FLAC, and decoding
-FLAC packets needs a CodeBrix.Audio.Core whose shared output serves them (its
-FlacPacketCodecFactory). The pinned Core does not yet, so the tests that DECODE
-FLAC - MasterFixtureTests (two) and MasterAuthoringTests (one) - are written and
-marked [Fact(Skip = "needs CodeBrix.Audio.Core with FlacPacketCodecFactory -
-unskip after the Core pin is raised")]. When the core project's
-CodeBrix.Audio.Core pin is raised to a Core that has it, remove the Skip and run
-them. Every container test of the FLAC track - codec private, packets, byte-exact
-round trip - needs no decoder and runs today.
-
 The suite depends on the golden corpus under tests/assets. When it is missing,
 the tests that need it SKIP rather than fail - see EXTRAS-README.txt for how to
 regenerate it.
@@ -845,7 +835,7 @@ P2. THE PROCESSOR PATH HAS NO COPY IN IT. The composition surface is created
     from the core's pool, and the converter writes STRAIGHT INTO those pixels.
     Layers then draw onto the same memory through the surface's canvas, and Draw
     blits with SKSurface.Draw - no snapshot, no image object, nothing allocated.
-    Verified on the pin before 4.153.1: a raster-direct surface's Snapshot() COPIES rather than
+    Verified on SkiaSharp 4.159.0: a raster-direct surface's Snapshot() COPIES rather than
     sharing, so a snapshot taken while the buffer is later overwritten does not
     change under the caller and no copy-on-write ever moves the surface off our
     memory. Both facts are load-bearing; re-check them if the Skia pin moves.
@@ -999,36 +989,37 @@ THE PROOF the split is real, and the check to re-run after any change here:
 It must return NOTHING. It does.
 
 
-THE COLOUR LOOKUP ENGINE, AND THE ONE-COMPOSER RULE
-===================================================
-Added 2026-08-29. Everything about ".cube" lookup tables - the only lookup
-format supported - lives in the CORE package under
-src/CodeBrix.VideoPlayback/Color/Luts/, namespace CodeBrix.VideoPlayback.Color.Luts:
+THE COLOUR LOOKUP ENGINE: TABLES HERE, FILES IN CODEBRIX.IMAGING
+================================================================
+The ".cube" engine lives in CodeBrix.Imaging, CodeBrix.Imaging.ViewTransforms.Luts:
+Lut1D, a Lut3D of its own, CubeLut, CubeLutFile, LutLayer, LutComposer and
+LutComposerOptions. This repository had an identical copy in the core until
+2026-12-21; it was removed. What the core keeps is what APPLYING a finished table
+to a picture needs:
 
-    Lut3D, Lut1D            the tables, with DOMAIN_MIN/DOMAIN_MAX
-    LutInterpolation        Tetrahedral (default) | Trilinear
-    CubeLut, CubeLutFile    the file format, read AND write
-    LutLayer                one table plus its apply-at percentage
-    LutComposer             the effective-table engine
-    LutComposerOptions      interpolation, output size, output domain
-    LutDomain               internal - the domain arithmetic the tables share
+    Color/Luts/Lut3D            the table, with its domain
+    Color/Luts/LutInterpolation Tetrahedral (default) | Trilinear
+    Color/Luts/LutDomain        internal - the domain arithmetic
+    Color/IColorGradingProvider, IColorGrade, ColorGrading
+                                the seam ".cube" files come in through
 
-THE MOVE. Lut3D, Lut1D and CubeLutFile used to live in
-CodeBrix.VideoPlayback.Skia.Effects. They are pure arithmetic with no drawing in
-them, and the AUTHORING side needs them without any drawing dependency at all -
-so they moved down into the core while both packages were still unpublished, and
-nothing was kept in .Skia for compatibility. CubeLutFile.ReadFile used to return
-a LutEffect; it returns a CubeLut now, and LutEffect.FromCubeFile is the
-convenience that wraps one. LutEffect, EffectComposer, LutAtlas and CpuLutApplier
-followed them down on 2026-08-30 - see THE CORE / .Skia RE-SPLIT above.
+The core must NOT reference CodeBrix.Imaging. The Authoring library does, and its
+Internal/ImagingColorGradingProvider is the provider
+CodeBrixVideoPlaybackAuthoring.RegisterColorGrading() registers. The core takes
+grades as IColorGrade rather than as finished tables because a file holding curves,
+or curves that feed a table, would lose accuracy if it were turned into a cube
+before the chain is folded.
 
-THE ONE-COMPOSER RULE. There is exactly ONE implementation of the composition
-arithmetic in this program, LutComposer, and it is in the core.
-EffectComposer.Reset delegates to LutComposer.FillIdentity and every ApplyLut
-overload delegates to LutComposer.ApplyLayer. Do not add a second walk of a
-lattice anywhere. The reason is not tidiness: the picture an application shows
-at playback and the picture the authoring pipeline encodes have to be the same
-picture, and they are only guaranteed to be so while both go through this code.
+ONE PIECE OF ARITHMETIC EXISTS TWICE. A provider's grade is folded by Imaging's
+LutComposer, but a finished Lut3D is folded by EffectComposer.ApplyLut, because the
+core has no Imaging to call. The two must agree to the bit, and so must the two
+Lut3D.Sample implementations: the picture an application shows at playback and the
+picture the authoring pipeline encodes have to be the same picture.
+ColorGradingProviderTests in the Authoring suite compares them exactly. Change one
+only together with the other.
+
+The rules below are the composer's, and so Imaging's; they are kept here because
+the baked file and the preview both depend on them.
 
 HOW A CHAIN FOLDS. Walk the nodes of the OUTPUT table. Each node starts as the
 colour it stands for. For each layer in order, sample THAT layer at ITS OWN size
@@ -1109,7 +1100,7 @@ THE RULES, AND WHY THEY ARE WHAT THEY ARE:
                 per sample.
 
 THE AUTHORING HOOK is the `lutbake` verb in tools/CodeBrix.VideoPlayback.Tools
-(LutBakeCommand.cs). It uses the core and nothing else, and it writes the file
+(LutBakeCommand.cs). It uses CodeBrix.Imaging's table code, and it writes the file
 whose PATH goes to FFmpeg's lut3d filter. See EXTRAS-README.txt.
 
 THE ATLAS READ IN THE SHADER. SkSL has no three-dimensional sampler and no way
@@ -1130,7 +1121,7 @@ something that is not a node. YuvShaderSource.NeedsFilteredAtlas says which.
 CROSS-STAGE EQUIVALENCE, AND ITS MEASURED TOLERANCE. The claim the engine exists
 to make is that a grade shown at playback and a grade encoded by the pipeline are
 the same grade, and there is a test that measures it:
-tests/CodeBrix.VideoPlayback.Tests/LutCrossStageEquivalenceTests.cs bakes an
+tests/CodeBrix.VideoPlayback.Authoring.Tests/Luts/LutCrossStageEquivalenceTests.cs bakes an
 effective table from two layers with percentages, applies it to the same 64x48
 RGB24 frame through FFmpeg's lut3d filter and through CpuLutApplier, and compares
 byte for byte. Measured against FFmpeg 7.1.5-0+deb13u1 on this machine:
@@ -1154,7 +1145,7 @@ is right because it is what a lookup MEANS to a grading tool and because it hold
 the neutral axis, NOT because it repaints a smooth 33-node grade. Where the two
 readings genuinely part company is a COARSE table: composing a chain of 17-node
 layers into a 33-node one differs by up to 0.019970 (5.1 levels) with a mean of
-0.000107 - measured in LutComposerTests. Rounding was left alone: half-up is the
+0.000107. Rounding was left alone: half-up is the
 unbiased convention and matching FFmpeg's truncation would make this library
 worse to agree with a quirk.
 
@@ -1177,7 +1168,7 @@ the tests skip themselves when /usr/bin/ffmpeg is absent.
 THE ".cube" CORPUS. tests/assets/LUTs holds twenty-three files - twenty-one that
 must parse and two under invalid/ that must be refused - and LutCorpusTests walks
 all of them, skipping itself when the folder is not in the checkout. Two of them
-decide questions this reader had to answer: generated/domain_test_33.cube
+decide questions the reader had to answer: generated/domain_test_33.cube
 declares -0.5..1.5 (honoured) and found/smol-cube/shaper_3d.cube is a combined
 shaper-plus-table with two INPUT_RANGE keywords and values up to 13.5 (accepted).
 
@@ -1991,8 +1982,8 @@ DELIBERATE DIVERGENCES WORTH KNOWING
   times from the first DECODED sample, a container from the first PLAYED one), so
   a tighter floor would refuse real files. Validation runs before anything is
   written, so a refusal leaves the file completable.
-- CubeLutFile.Parse USED to refuse a domain other than 0..1 and to refuse a file
-  stating both LUT_1D_SIZE and LUT_3D_SIZE. Both are now supported (see THE
+- CubeLutFile.Parse (CodeBrix.Imaging's now) USED to refuse a domain other than
+  0..1 and to refuse a file stating both LUT_1D_SIZE and LUT_3D_SIZE. Both are now supported (see THE
   COLOUR LOOKUP ENGINE above). The corpus README.txt and MANIFEST.txt in
   tests/assets/LUTs were written against the old behaviour and their two
   descriptions of those files were corrected on 2026-08-29.

@@ -28,14 +28,14 @@
     <PackageReference Include="CodeBrix.Platform.WPF.ApacheLicenseForever" Version="1.0.254.253" />
     <!-- The concrete generic host SimpleServiceResolver builds its container from; the toolkit
          package itself depends on the .Abstractions only -->
-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.11" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
     <!--
       SKGLElement - a real OpenGL surface that hands out the GRContext the video presenter needs for
       its graphics path - and SKElement, the processor-side fallback. Unlike the CodeBrix.Platform
       heads, native WPF needs no extra package to get a graphics context: SkiaSharp's own WPF views
       supply one.
     -->
-    <PackageReference Include="SkiaSharp.Views.WPF" Version="4.153.1" />
+    <PackageReference Include="SkiaSharp.Views.WPF" Version="4.159.0" />
   </ItemGroup>
 
 </Project>

@@ -4,7 +4,7 @@ using System.Globalization;
 namespace CodeBrix.VideoPlayback.Color.Luts;
 
 /// <summary>
-/// The input-range arithmetic the two lookup-table types share.
+/// The input-range arithmetic of a lookup table.
 /// </summary>
 /// <remarks>
 /// A ".cube" file may declare the range of input its table covers - <c>DOMAIN_MIN</c> and <c>DOMAIN_MAX</c>,

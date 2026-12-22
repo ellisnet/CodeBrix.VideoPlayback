@@ -32,6 +32,18 @@ public class PlanarLutGraderTests
     // (the same one-level-low bias LutCrossStageEquivalenceTests measures); the 4:2:0 chroma gap is the two
     // downsamplers - FFmpeg's bilinear (tent) filter against this grader's box average of the grade's change -
     // and at ten bits 8 levels is two eight-bit levels. The bounds are just above the measurement.
+    // The corpus is not copied to the output folder; it is found by walking up from there.
+    private static string CorpusPath(string table)
+    {
+        string folder = AppContext.BaseDirectory;
+        while (folder != null && !Directory.Exists(Path.Combine(folder, "tests", "assets", "LUTs")))
+        {
+            folder = Path.GetDirectoryName(folder);
+        }
+
+        return Path.Combine(folder ?? string.Empty, "tests", "assets", "LUTs", table);
+    }
+
     [Theory]
     [InlineData("twist", "yuv444p", 8, 1, 1, 0.42, 0.2)]
     [InlineData("twist", "yuv444p10le", 10, 1, 2, 0.37, 0.43)]
@@ -60,12 +72,13 @@ public class PlanarLutGraderTests
             {
                 lut = Twist(17);
                 cubePath = Path.Combine(directory, "twist.cube");
-                CubeLutFile.Write(lut, cubePath, "twist");
+                TestCubeFile.Write(lut, cubePath);
             }
             else
             {
-                cubePath = LutTestAssets.Path(table);
-                lut = CubeLutFile.ReadFile(cubePath).Lut3D;
+                cubePath = CorpusPath(table);
+                Assert.SkipUnless(File.Exists(cubePath), "The .cube corpus file '" + cubePath + "' is not present.");
+                lut = TestCubeFile.Read(cubePath);
             }
 
             bool subsampled = pixelFormat.StartsWith("yuv420p", StringComparison.Ordinal);

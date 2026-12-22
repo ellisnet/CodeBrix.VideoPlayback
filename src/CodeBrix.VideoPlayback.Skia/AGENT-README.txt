@@ -136,8 +136,8 @@ KEY NAMESPACES / USINGS
                                                     //   - all in the CORE package
     using CodeBrix.VideoPlayback.Effects;           // IVideoFrameEffect, LutEffect,
                                                     //   EffectComposer - also the CORE package
-    using CodeBrix.VideoPlayback.Color.Luts;        // Lut3D, Lut1D, CubeLutFile, LutLayer,
-                                                    //   LutComposer - also the CORE package
+    using CodeBrix.VideoPlayback.Color.Luts;        // Lut3D, LutInterpolation - also the
+                                                    //   CORE package
 
 And, from the playback library and Skia itself:
 
@@ -298,13 +298,14 @@ IVideoFrameEffect, LutEffect, EffectComposer
 
     new LutEffect(Lut3D table)         new LutEffect(Lut3D table, string name)
     new LutEffect(Lut3D table, string name, double applyAtPercent)
-    new LutEffect(Lut1D curves)        new LutEffect(Lut1D curves, string name)
-    new LutEffect(Lut1D curves, string name, double applyAtPercent)
-    new LutEffect(LutLayer layer)
+    new LutEffect(IColorGrade grade, double applyAtPercent = 100)
 
     LutEffect.FromCubeFile(string path)
     LutEffect.FromCubeFile(string path, double applyAtPercent)
-    LutEffect.FromCube(CubeLut cube, double applyAtPercent = 100)
+        These two need a registered colour-grading provider: reference
+        CodeBrix.VideoPlayback.Authoring and call
+        CodeBrixVideoPlaybackAuthoring.RegisterColorGrading() once at start-up.
+        Without one they throw InvalidOperationException saying so.
 
     double ApplyAtPercent { get; }     100 by default - the whole table.
                                        50 lands half way between the colour as
@@ -312,18 +313,18 @@ IVideoFrameEffect, LutEffect, EffectComposer
                                        makes of it; 0 leaves it alone and costs
                                        nothing. The blend happens ONCE, when the
                                        chain is composed, never per pixel.
-    LutLayer Layer { get; }            Lut3D / Lut1D pass through to it
+    Lut3D Lut3D { get; }               the finished table, or null
+    IColorGrade Grade { get; }         the provider's grade, or null
 
     EffectComposer: Size, NodeCount, Interpolation, Reset(), ApplyLut(lut),
-        ApplyLut(lut, applyAtPercent), ApplyLayer(LutLayer), Apply(transform),
+        ApplyLut(lut, applyAtPercent), ApplyGrade(grade, applyAtPercent),
+        Apply(transform),
         GetNode(...), ToLut3D()
 
-  THE TABLES THEMSELVES LIVE IN THE CORE PACKAGE, in
-  CodeBrix.VideoPlayback.Color.Luts: Lut3D, Lut1D, CubeLutFile (read AND write),
-  CubeLut, LutLayer, LutComposer, LutComposerOptions, LutInterpolation. The core
-  has no drawing dependency, so the very same engine runs at authoring time in
-  the `lutbake` tool - see the core's AGENT-README.txt. There is exactly ONE
-  implementation of the composition arithmetic, and EffectComposer calls it.
+  THE TABLE TYPE LIVES IN THE CORE PACKAGE: Lut3D and LutInterpolation, in
+  CodeBrix.VideoPlayback.Color.Luts. The ".cube" format does not - a provider reads
+  it, and CodeBrix.Imaging (which the Authoring package brings) writes it. See
+  "colour grading" in the core's AGENT-README.txt.
 
   SkiaVideoPresenter.EffectInterpolation is the ONE knob for how a colour that
   falls BETWEEN a table's nodes is worked out. It is Tetrahedral by default and

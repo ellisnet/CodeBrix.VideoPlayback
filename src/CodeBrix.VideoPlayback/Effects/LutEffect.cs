@@ -1,12 +1,13 @@
 using System;
 using System.Globalization;
+using CodeBrix.VideoPlayback.Color;
 using CodeBrix.VideoPlayback.Color.Luts;
 
 namespace CodeBrix.VideoPlayback.Effects;
 
 /// <summary>
-/// An effect that applies a colour lookup table - either a full three-dimensional one or a set of
-/// per-channel curves - at a chosen strength.
+/// An effect that applies a colour lookup table, at a chosen strength: a finished three-dimensional table, or a
+/// grade read from a ".cube" file by the registered <see cref="IColorGradingProvider" />.
 /// </summary>
 /// <remarks>
 /// This is the effect the chain was designed around, and for most applications it is the only one they will
@@ -17,8 +18,6 @@ namespace CodeBrix.VideoPlayback.Effects;
 /// </remarks>
 public sealed class LutEffect : IVideoFrameEffect
 {
-    private readonly LutLayer layer;
-
     /// <summary>Creates an effect applying a three-dimensional table in full.</summary>
     /// <param name="lut">The table.</param>
     /// <exception cref="ArgumentNullException"><paramref name="lut" /> is null.</exception>
@@ -46,52 +45,23 @@ public sealed class LutEffect : IVideoFrameEffect
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="applyAtPercent" /> is not a number.</exception>
     public LutEffect(Lut3D lut, string name, double applyAtPercent)
     {
-        if (lut == null) throw new ArgumentNullException(nameof(lut));
-
+        Lut3D = lut ?? throw new ArgumentNullException(nameof(lut));
         Name = string.IsNullOrWhiteSpace(name) ? "lookup table" : name;
-        layer = new LutLayer(lut, applyAtPercent, Name);
+        ApplyAtPercent = ClampPercent(applyAtPercent);
     }
 
-    /// <summary>Creates an effect applying per-channel curves in full.</summary>
-    /// <param name="lut">The curves.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="lut" /> is null.</exception>
-    public LutEffect(Lut1D lut)
-        : this(lut, "channel curves")
-    {
-    }
-
-    /// <summary>Creates a named effect applying per-channel curves in full.</summary>
-    /// <param name="lut">The curves.</param>
-    /// <param name="name">A short name for diagnostics and for a user interface listing the chain.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="lut" /> is null.</exception>
-    public LutEffect(Lut1D lut, string name)
-        : this(lut, name, 100d)
-    {
-    }
-
-    /// <summary>Creates a named effect applying part of a set of per-channel curves.</summary>
-    /// <param name="lut">The curves.</param>
-    /// <param name="name">A short name for diagnostics and for a user interface listing the chain.</param>
+    /// <summary>Creates an effect applying a grade read by an <see cref="IColorGradingProvider" />.</summary>
+    /// <param name="grade">The grade.</param>
     /// <param name="applyAtPercent">
-    /// How much of them to apply, 0 to 100. Values outside are clamped; 0 leaves the picture alone.
+    /// How much of it to apply, 0 to 100. Values outside are clamped; 0 leaves the picture alone.
     /// </param>
-    /// <exception cref="ArgumentNullException"><paramref name="lut" /> is null.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="grade" /> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="applyAtPercent" /> is not a number.</exception>
-    public LutEffect(Lut1D lut, string name, double applyAtPercent)
+    public LutEffect(IColorGrade grade, double applyAtPercent = 100d)
     {
-        if (lut == null) throw new ArgumentNullException(nameof(lut));
-
-        Name = string.IsNullOrWhiteSpace(name) ? "channel curves" : name;
-        layer = new LutLayer(lut, applyAtPercent, Name);
-    }
-
-    /// <summary>Creates an effect from a chain layer, whatever kind of table it holds.</summary>
-    /// <param name="layer">The layer, carrying its own table and its own apply-at percentage.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="layer" /> is null.</exception>
-    public LutEffect(LutLayer layer)
-    {
-        this.layer = layer ?? throw new ArgumentNullException(nameof(layer));
-        Name = layer.Name;
+        Grade = grade ?? throw new ArgumentNullException(nameof(grade));
+        Name = string.IsNullOrWhiteSpace(grade.Name) ? "colour grade" : grade.Name;
+        ApplyAtPercent = ClampPercent(applyAtPercent);
     }
 
     /// <inheritdoc />
@@ -106,51 +76,43 @@ public sealed class LutEffect : IVideoFrameEffect
     /// leaves it alone entirely and costs nothing to compose. The blend happens once, when the chain is
     /// composed - never per pixel.
     /// </remarks>
-    public double ApplyAtPercent => layer.ApplyAtPercent;
+    public double ApplyAtPercent { get; }
 
-    /// <summary>The chain layer this effect applies.</summary>
-    public LutLayer Layer => layer;
+    /// <summary>The finished table this effect applies, or null when it applies a <see cref="Grade" />.</summary>
+    public Lut3D Lut3D { get; }
 
-    /// <summary>
-    /// The three-dimensional table this effect applies, or null when it applies curves only.
-    /// </summary>
-    public Lut3D Lut3D => layer.Lut3D;
+    /// <summary>The provider's grade this effect applies, or null when it applies a finished table.</summary>
+    public IColorGrade Grade { get; }
 
     /// <summary>
-    /// The per-channel curves this effect applies, or null when it applies a full table only. In an effect
-    /// made from a combined ".cube" file these are the shaper that runs before the table.
+    /// Reads a ".cube" file with the registered <see cref="IColorGradingProvider" /> and makes an effect that
+    /// applies it in full.
     /// </summary>
-    public Lut1D Lut1D => layer.Lut1D;
-
-    /// <summary>Reads a ".cube" file and makes an effect that applies it in full.</summary>
     /// <param name="path">The file's path.</param>
     /// <returns>The effect, named after the file (or after its TITLE).</returns>
     /// <exception cref="ArgumentException"><paramref name="path" /> is null or blank.</exception>
+    /// <exception cref="InvalidOperationException">No provider is registered - see <see cref="ColorGrading" />.</exception>
     /// <exception cref="System.IO.FileNotFoundException">The file does not exist.</exception>
     /// <exception cref="System.IO.InvalidDataException">The file is not a readable ".cube" table.</exception>
     public static LutEffect FromCubeFile(string path) => FromCubeFile(path, 100d);
 
-    /// <summary>Reads a ".cube" file and makes an effect that applies part of it.</summary>
+    /// <summary>
+    /// Reads a ".cube" file with the registered <see cref="IColorGradingProvider" /> and makes an effect that
+    /// applies part of it.
+    /// </summary>
     /// <param name="path">The file's path.</param>
     /// <param name="applyAtPercent">How much of it to apply, 0 to 100. Values outside are clamped.</param>
     /// <returns>The effect, named after the file (or after its TITLE).</returns>
     /// <exception cref="ArgumentException"><paramref name="path" /> is null or blank.</exception>
+    /// <exception cref="InvalidOperationException">No provider is registered - see <see cref="ColorGrading" />.</exception>
     /// <exception cref="System.IO.FileNotFoundException">The file does not exist.</exception>
     /// <exception cref="System.IO.InvalidDataException">The file is not a readable ".cube" table.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="applyAtPercent" /> is not a number.</exception>
-    public static LutEffect FromCubeFile(string path, double applyAtPercent) =>
-        new LutEffect(LutLayer.FromCubeFile(path, applyAtPercent));
-
-    /// <summary>Makes an effect from a table already read out of a ".cube" file.</summary>
-    /// <param name="cube">What the file held.</param>
-    /// <param name="applyAtPercent">How much of it to apply, 0 to 100. Values outside are clamped.</param>
-    /// <returns>The effect, named after the file.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="cube" /> is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="applyAtPercent" /> is not a number.</exception>
-    public static LutEffect FromCube(CubeLut cube, double applyAtPercent = 100d)
+    public static LutEffect FromCubeFile(string path, double applyAtPercent)
     {
-        if (cube == null) throw new ArgumentNullException(nameof(cube));
-        return new LutEffect(cube.ToLayer(applyAtPercent));
+        if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("A .cube file needs a path.", nameof(path));
+
+        return new LutEffect(ColorGrading.Require(path).ReadCubeFile(path), applyAtPercent);
     }
 
     /// <inheritdoc />
@@ -159,20 +121,36 @@ public sealed class LutEffect : IVideoFrameEffect
     {
         if (composer == null) throw new ArgumentNullException(nameof(composer));
 
-        composer.ApplyLayer(layer);
+        if (Lut3D != null)
+        {
+            composer.ApplyLut(Lut3D, ApplyAtPercent);
+        }
+        else
+        {
+            composer.ApplyGrade(Grade, ApplyAtPercent);
+        }
     }
 
     /// <inheritdoc />
     public override string ToString()
     {
-        string table = layer.IsShaped
-            ? layer.Lut1D + " shaping " + layer.Lut3D
-            : (layer.Lut3D != null ? layer.Lut3D.ToString() : layer.Lut1D.ToString());
-
-        string strength = layer.ApplyAtPercent >= 100d
+        string strength = ApplyAtPercent >= 100d
             ? string.Empty
-            : " at " + layer.ApplyAtPercent.ToString("0.###", CultureInfo.InvariantCulture) + "%";
+            : " at " + ApplyAtPercent.ToString("0.###", CultureInfo.InvariantCulture) + "%";
 
-        return $"{Name} ({table}){strength}";
+        return Name + " (" + (Lut3D != null ? Lut3D.ToString() : Grade.ToString()) + ")" + strength;
+    }
+
+    private static double ClampPercent(double percent)
+    {
+        if (double.IsNaN(percent))
+        {
+            throw new ArgumentOutOfRangeException(
+                "applyAtPercent",
+                percent,
+                "An effect's apply-at percentage is a number between 0 and 100.");
+        }
+
+        return Math.Clamp(percent, 0d, 100d);
     }
 }

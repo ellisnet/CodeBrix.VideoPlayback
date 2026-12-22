@@ -53,16 +53,16 @@
     <PackageReference Include="CodeBrix.Platform.WinUI.ApacheLicenseForever" Version="1.0.254.253" />
     <!-- The concrete generic host SimpleServiceResolver builds its container from; the toolkit
          package itself depends on the .Abstractions only -->
-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.11" />
-    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2705" />
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.4.0" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
     <!--
       SKSwapChainPanel - an ANGLE-backed surface that hands out the GRContext the video presenter needs
       for its graphics path - and SKXamlCanvas, the processor-side fallback. Unlike the CodeBrix.Platform
       heads, native WinUI needs no extra package to get a graphics context: SkiaSharp's own WinUI views
       supply one, and this SKSwapChainPanel is the real thing rather than a placeholder.
     -->
-    <PackageReference Include="SkiaSharp.Views.WinUI" Version="4.153.1" />
+    <PackageReference Include="SkiaSharp.Views.WinUI" Version="4.159.0" />
   </ItemGroup>
 
   <ItemGroup>

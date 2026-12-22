@@ -14,14 +14,21 @@ internal sealed class VorbisPassEncoder : IDisposable
 {
     private readonly FileStream file;
     private readonly bool flushEachWrite;
+    private readonly long framesPerPage;
+    private readonly int channels;
     private OggVorbisEncoder encoder;
+    private long framesSincePage;
 
     /// <summary>Creates the Ogg file and writes its three header pages.</summary>
     /// <param name="settings">The audio settings: quality or bit rate.</param>
     /// <param name="sampleRate">The rate of the samples that will be written.</param>
     /// <param name="channels">Their channel count.</param>
     /// <param name="oggPath">Where the Ogg file goes.</param>
-    /// <param name="flushEachWrite">True to hand every completed page to the operating system at once.</param>
+    /// <param name="flushEachWrite">
+    /// True to hand every completed page to the operating system at once, and to complete one at least every half
+    /// second of sound whatever its size - so a crash costs a live recording that much at most, not the several
+    /// seconds a quiet sound takes to fill a page.
+    /// </param>
     internal VorbisPassEncoder(
         AuthoringAudioSettings settings,
         int sampleRate,
@@ -30,6 +37,8 @@ internal sealed class VorbisPassEncoder : IDisposable
         bool flushEachWrite)
     {
         this.flushEachWrite = flushEachWrite;
+        this.channels = channels;
+        framesPerPage = Math.Max(1, sampleRate / 2);
         file = new FileStream(oggPath, FileMode.Create, FileAccess.Write, flushEachWrite ? FileShare.Read : FileShare.None);
         try
         {
@@ -47,8 +56,28 @@ internal sealed class VorbisPassEncoder : IDisposable
     /// <param name="interleaved">Interleaved float samples, a whole number of frames.</param>
     internal void Write(ReadOnlySpan<float> interleaved)
     {
-        encoder.Encode(interleaved);
-        if (flushEachWrite) file.Flush();
+        if (!flushEachWrite)
+        {
+            encoder.Encode(interleaved);
+            return;
+        }
+
+        // In half-second steps, so that one long write leaves whole pages behind it too.
+        while (!interleaved.IsEmpty)
+        {
+            int frames = (int)Math.Min(interleaved.Length / channels, framesPerPage - framesSincePage);
+            if (frames == 0) throw new ArgumentException("The samples are not a whole number of frames.", nameof(interleaved));
+
+            encoder.Encode(interleaved.Slice(0, frames * channels));
+            interleaved = interleaved.Slice(frames * channels);
+            framesSincePage += frames;
+            if (framesSincePage < framesPerPage) continue;
+
+            encoder.FlushPage();
+            framesSincePage = 0;
+        }
+
+        file.Flush();
     }
 
     /// <summary>Ends the stream - the last page flagged end-of-stream - and closes the file.</summary>

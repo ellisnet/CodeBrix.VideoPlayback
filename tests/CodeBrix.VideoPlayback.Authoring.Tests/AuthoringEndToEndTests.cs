@@ -8,7 +8,7 @@ using CodeBrix.VideoPlayback.Authoring.Effects;
 using CodeBrix.VideoPlayback.Authoring.Encoding;
 using CodeBrix.VideoPlayback.Captions;
 using CodeBrix.VideoPlayback.Chapters;
-using CodeBrix.VideoPlayback.Color.Luts;
+using CodeBrix.Imaging.ViewTransforms.Luts;
 using CodeBrix.VideoPlayback.Containers;
 using CodeBrix.VideoPlayback.Containers.Cbv;
 using CodeBrix.VideoPlayback.Containers.Matroska;

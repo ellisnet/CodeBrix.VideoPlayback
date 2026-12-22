@@ -126,6 +126,45 @@ public class VideoExporterBackdropTests : IClassFixture<ExportFixture>
         Near(ExportTestMedia.Mean(rgb, 1, result.Width, result.Height, LeftX, MiddleY), 30, 200, 90);
     }
 
+    // The clip's stored picture runs from dark at the top to bright at the bottom.
+    [Theory]
+    [InlineData(0, false, 64, 68, 64, 3)]
+    [InlineData(0, true, 64, 3, 64, 68)]
+    [InlineData(90, false, 3, 64, 68, 64)]
+    [InlineData(90, true, 68, 64, 3, 64)]
+    [InlineData(270, false, 68, 64, 3, 64)]
+    public void A_rotated_or_mirrored_backdrop_video_is_set_upright(
+        int rotation,
+        bool mirrored,
+        int brightX,
+        int brightY,
+        int darkX,
+        int darkY)
+    {
+        //Arrange
+        ExportTestMedia.Require();
+        SyntheticClip clip = new SyntheticClip(128, 72, rotationDegrees: rotation, mirrored: mirrored);
+        string path = clip.WriteForFFmpeg(fixture.File("turned-" + rotation + "-" + mirrored + ".mkv"));
+        int width = rotation == 0 ? 128 : 72;
+        int height = rotation == 0 ? 72 : 128;
+
+        //Act
+        using ExportBackdropSource.Moving backdrop = new ExportBackdropSource.Moving(
+            CodeBrix.VideoProcessing.CodeBrixVideoProcessing.Processor, path, width, height);
+        byte[] picture = backdrop.PictureAt(TimeSpan.Zero);
+
+        //Assert
+        backdrop.SourceSize.Should().Be(width + "x" + height);
+        backdrop.IsScaled.Should().BeFalse();
+        (Brightness(brightX, brightY) > Brightness(darkX, darkY) + 300).Should().BeTrue();
+
+        int Brightness(int x, int y)
+        {
+            int at = ((y * width) + x) * 4;
+            return picture[at] + picture[at + 1] + picture[at + 2];
+        }
+    }
+
     [Fact]
     public void A_longer_backdrop_video_plays_on_alone_and_its_sound_is_not_used()
     {

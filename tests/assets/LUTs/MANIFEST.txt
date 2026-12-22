@@ -429,8 +429,8 @@ generate-luts.py, and a test may assert computed values against it.
     sha256        : 92605e849fb169dc6b934aea536d15384ceb00e51b87f538c6321e5149d9c32d
     validator     : PASS
     note          :
-      A NON-DEFAULT domain. NOTE: as of 2026-08-29 CodeBrix.VideoPlayback's own
-      reader (CubeLutFile.Parse, now in the core package) HONOURS a domain other
+      A NON-DEFAULT domain. NOTE: the reader this repository
+      uses (CodeBrix.Imaging's CubeLutFile.Parse) HONOURS a domain other
       than 0..1 - it normalises the input through it before the lookup - so for
       this repository this file is a POSITIVE fixture: a test parses it and
       checks that input 0 and input 1 land where the declared -0.5..1.5 domain

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using CodeBrix.VideoPlayback.Color.Luts;
+using CodeBrix.Imaging.ViewTransforms.Luts;
 
 namespace CodeBrix.VideoPlayback.Tools;
 
@@ -14,10 +14,10 @@ namespace CodeBrix.VideoPlayback.Tools;
 /// <para>
 /// This is the authoring hook. The authoring pipeline calls it - or calls <see cref="LutComposer" /> and
 /// <see cref="CubeLutFile" /> directly, which is all this verb does - and hands the PATH of the file it
-/// writes to FFmpeg's <c>lut3d</c> filter. The playback side composes the very same chain through the very
-/// same code, so the graded picture an application shows and the graded video the pipeline encodes agree.
+/// writes to FFmpeg's <c>lut3d</c> filter. Playback reads ".cube" files through the very same code once
+/// <c>CodeBrixVideoPlaybackAuthoring.RegisterColorGrading</c> has been called, so the graded picture an application shows and the graded video the pipeline encodes agree.
 /// </para>
-/// <para>Nothing but the core package is used here: no drawing, no codec, no FFmpeg.</para>
+/// <para>Nothing but CodeBrix.Imaging's table code is used here: no drawing, no codec, no FFmpeg.</para>
 /// </remarks>
 public static class LutBakeCommand
 {

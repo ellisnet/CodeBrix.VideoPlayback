@@ -54,6 +54,9 @@ internal sealed class VideoPassResult
     /// </summary>
     internal ManagedFrameShaping Shaping { get; init; }
 
+    /// <summary>Whether the in-process shaping flipped each frame top to bottom, before the turn.</summary>
+    internal bool Flipped { get; init; }
+
     /// <summary>The turn the in-process shaping applied; none when there was no shaping.</summary>
     internal RotationAngle Rotation { get; init; }
 

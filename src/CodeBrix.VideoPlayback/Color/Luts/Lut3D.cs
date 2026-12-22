@@ -139,7 +139,7 @@ public sealed class Lut3D
         }
 
         float[] grid = new float[size * size * size * 3];
-        LutComposer.FillIdentity(grid, size);
+        FillIdentity(grid, size);
         return new Lut3D(size, grid);
     }
 
@@ -236,6 +236,28 @@ public sealed class Lut3D
     public override string ToString() =>
         $"3-D lookup table, {Size}x{Size}x{Size} nodes"
         + (defaultDomain ? string.Empty : LutDomain.Describe(domainMinimum, domainMaximum));
+
+    /// <summary>Fills a grid with the colour each of its nodes stands for, over 0 to 1, red changing fastest.</summary>
+    /// <param name="grid"><c>size * size * size * 3</c> numbers.</param>
+    /// <param name="size">The number of nodes along each axis.</param>
+    internal static void FillIdentity(Span<float> grid, int size)
+    {
+        float last = size - 1;
+        int index = 0;
+
+        for (int blue = 0; blue < size; blue++)
+        {
+            for (int green = 0; green < size; green++)
+            {
+                for (int red = 0; red < size; red++)
+                {
+                    grid[index++] = red / last;
+                    grid[index++] = green / last;
+                    grid[index++] = blue / last;
+                }
+            }
+        }
+    }
 
     /// <summary>Blends all eight corners of one cell, weighted by distance along each axis.</summary>
     /// <param name="grid">The grid values, red changing fastest.</param>

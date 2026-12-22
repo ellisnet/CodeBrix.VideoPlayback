@@ -418,6 +418,30 @@ public class ManagedInProcessAuthoringTests
     }
 
     [Theory]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, true, false, false)]
+    public void A_mirrored_source_is_flipped_only_when_auto_rotate_is_on_and_reports_what_is_left(
+        bool mirrored,
+        bool autoRotate,
+        bool flipped,
+        bool reported)
+    {
+        //Arrange
+        VideoAuthoringRequest request = DryRequest(VideoAuthoringFlavour.Master);
+        request.Video.AutoRotate = autoRotate;
+        ManagedFrameShaping shaping = ManagedFrameShaping.Create(request, ResolvedLutChain.None, false);
+        SyntheticEngine engine = new SyntheticEngine(new SyntheticClip(128, 72, mirrored: mirrored));
+
+        //Act
+        using ShapedVideoFrameSource source = (ShapedVideoFrameSource)shaping.Wrap(engine.OpenVideo("x"), false);
+
+        //Assert
+        source.Flipped.Should().Be(flipped);
+        source.Info.IsMirrored.Should().Be(reported);
+    }
+
+    [Theory]
     [InlineData(VideoProcessing.Core.Media.VideoColorMatrix.Bt709, Decoding.VideoMatrixCoefficients.Bt709)]
     [InlineData(VideoProcessing.Core.Media.VideoColorMatrix.Bt601, Decoding.VideoMatrixCoefficients.Smpte170M)]
     [InlineData(VideoProcessing.Core.Media.VideoColorMatrix.Unspecified, Decoding.VideoMatrixCoefficients.Smpte170M)]

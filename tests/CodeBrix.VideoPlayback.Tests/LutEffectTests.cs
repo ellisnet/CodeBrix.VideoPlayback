@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using CodeBrix.VideoPlayback.Color;
 using CodeBrix.VideoPlayback.Color.Luts;
 using CodeBrix.VideoPlayback.Effects;
 using SilverAssertions;
@@ -9,7 +10,7 @@ namespace CodeBrix.VideoPlayback.Tests;
 
 /// <summary>
 /// Checks the lookup effect: the strength it is applied at, where it can be read from, and that composing it
-/// gives what the core's own engine gives.
+/// folds it into the grid.
 /// </summary>
 public class LutEffectTests
 {
@@ -61,52 +62,100 @@ public class LutEffectTests
     }
 
     [Fact]
-    public void An_effect_can_be_read_straight_out_of_a_cube_file()
+    public void A_finished_table_needs_no_provider()
     {
         //Arrange
-        string directory = Path.Combine(
-            Path.GetTempPath(),
-            "codebrix-lut-effect-" + Guid.NewGuid().ToString("N"));
-
-        Directory.CreateDirectory(directory);
-        string path = Path.Combine(directory, "cool-grade.cube");
-        CubeLutFile.Write(TestLuts.Invert(9), path, null);
+        IColorGradingProvider before = ColorGrading.Provider;
+        ColorGrading.Clear();
 
         try
         {
             //Act
-            LutEffect whole = LutEffect.FromCubeFile(path);
-            LutEffect quarter = LutEffect.FromCubeFile(path, 25d);
+            Lut3D composed = EffectComposer.Compose([new LutEffect(TestLuts.Invert(9), "invert", 100d)], 9);
 
             //Assert
-            whole.Name.Should().Be("cool-grade");
-            whole.ApplyAtPercent.Should().Be(100d);
-            whole.Lut3D.Size.Should().Be(9);
-            quarter.ApplyAtPercent.Should().Be(25d);
+            composed.Values.ToArray().Should().Equal(TestLuts.Invert(9).Values.ToArray());
         }
         finally
         {
-            Directory.Delete(directory, true);
+            if (before != null) ColorGrading.Register(before);
         }
     }
 
     [Fact]
-    public void An_effect_made_from_a_combined_file_is_one_step_and_says_so()
+    public void A_cube_file_without_a_provider_is_refused_with_what_to_do_about_it()
     {
         //Arrange
-        Lut1D shaper = new Lut1D(new[] { 0f, 0.5f });
-        Lut3D table = TestLuts.Invert(9);
-        CubeLut combined = new CubeLut(shaper, table, "shaped", "shaped");
+        IColorGradingProvider before = ColorGrading.Provider;
+        ColorGrading.Clear();
+        Action reading = () => LutEffect.FromCubeFile("teal.cube", 60d);
+
+        try
+        {
+            //Act
+            //Assert
+            reading.Should().Throw<InvalidOperationException>()
+                .WithMessage("*'teal.cube' cannot be read*CodeBrixVideoPlaybackAuthoring.RegisterColorGrading()*finished Lut3D table*");
+        }
+        finally
+        {
+            if (before != null) ColorGrading.Register(before);
+        }
+    }
+
+    [Fact]
+    public void A_cube_file_is_read_by_the_provider_registered_last()
+    {
+        //Arrange
+        IColorGradingProvider before = ColorGrading.Provider;
+
+        try
+        {
+            ColorGrading.Register(new HalvingProvider("first"));
+            ColorGrading.Register(new HalvingProvider("second"));
+            EffectComposer composer = new EffectComposer(5);
+
+            //Act
+            LutEffect effect = LutEffect.FromCubeFile("teal.cube", 50d);
+            effect.Compose(composer);
+
+            //Assert - white at half strength of a halving: 1 + (0.5 - 1) * 0.5
+            effect.Name.Should().Be("second: teal.cube");
+            effect.Lut3D.Should().BeNull();
+            effect.Grade.Should().NotBeNull();
+            composer.GetNode(4, 4, 4, out float red, out _, out _);
+            red.Should().Be(0.75f);
+        }
+        finally
+        {
+            ColorGrading.Clear();
+            if (before != null) ColorGrading.Register(before);
+        }
+    }
+
+    [Theory]
+    [InlineData(-5d, 0d)]
+    [InlineData(250d, 100d)]
+    public void A_percentage_outside_zero_to_a_hundred_is_clamped(double asked, double expected)
+    {
+        //Act
+        LutEffect table = new LutEffect(TestLuts.Invert(5), "table", asked);
+        LutEffect grade = new LutEffect(new HalvingGrade("grade"), asked);
+
+        //Assert
+        table.ApplyAtPercent.Should().Be(expected);
+        grade.ApplyAtPercent.Should().Be(expected);
+    }
+
+    [Fact]
+    public void A_percentage_that_is_not_a_number_is_refused()
+    {
+        //Arrange
+        Action creating = () => _ = new LutEffect(TestLuts.Invert(5), "table", double.NaN);
 
         //Act
-        LutEffect effect = LutEffect.FromCube(combined, 100d);
-        EffectComposer composer = new EffectComposer(17);
-        effect.Compose(composer);
-
-        //Assert - out = 1 - (in / 2)
-        effect.Layer.IsShaped.Should().BeTrue();
-        composer.ToLut3D().Sample(1f, 1f, 1f, out float red, out _, out _);
-        red.Should().BeApproximately(0.5f, 1e-4f);
+        //Assert
+        creating.Should().Throw<ArgumentOutOfRangeException>();
     }
 
     [Fact]
@@ -149,5 +198,34 @@ public class LutEffectTests
         }
 
         return new Lut3D(size, values);
+    }
+
+    private sealed class HalvingProvider : IColorGradingProvider
+    {
+        internal HalvingProvider(string name)
+        {
+            Name = name;
+        }
+
+        public string Name { get; }
+
+        public IColorGrade ReadCubeFile(string path) => new HalvingGrade(Name + ": " + path);
+
+        public IColorGrade ReadCube(Stream stream, string fallbackName) => new HalvingGrade(fallbackName);
+    }
+
+    private sealed class HalvingGrade : IColorGrade
+    {
+        internal HalvingGrade(string name)
+        {
+            Name = name;
+        }
+
+        public string Name { get; }
+
+        public void Apply(Span<float> colors, double applyAtPercent, LutInterpolation interpolation)
+        {
+            foreach (ref float value in colors) value += ((value * 0.5f) - value) * (float)(applyAtPercent / 100d);
+        }
     }
 }

@@ -11,8 +11,7 @@ namespace CodeBrix.VideoPlayback.Tests;
 /// <remarks>
 /// Both methods are weighted averages of corners whose weights are never negative and always sum to one, so
 /// a table of one constant returns that constant and a table that is linear along each axis is reproduced
-/// exactly. Where the table bends they part company, and by how much is measured in
-/// <see cref="LutComposerTests" />.
+/// exactly. Where the table bends they part company.
 /// </remarks>
 public class Lut3DInterpolationTests
 {

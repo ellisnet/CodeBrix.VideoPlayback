@@ -167,7 +167,7 @@ public sealed class AuthoringVideoSettings
     public int KeyframeIntervalFrames { get; set; }
 
     /// <summary>
-    /// True to let FFmpeg apply the source's rotation metadata while decoding, so the frames that reach the
+    /// True to apply the source's rotation and mirror metadata while decoding, so the frames that reach the
     /// filter chain are already the right way up and the finished file needs no rotation at all. True by
     /// default, which is what makes a portrait phone recording come out as TRUE portrait pixels.
     /// </summary>
@@ -178,7 +178,7 @@ public sealed class AuthoringVideoSettings
     /// </summary>
     /// <remarks>
     /// One entry applied at 100 percent is handed to FFmpeg as it stands. Anything else - two entries, or one
-    /// at some other percentage - is folded into ONE effective table by the core's LutComposer and written to
+    /// at some other percentage - is folded into ONE effective table by CodeBrix.Imaging's LutComposer and written to
     /// a temporary ".cube" file, so FFmpeg still runs exactly one lookup. That is the same arithmetic the
     /// playback presenter uses to compose its own chain, so the graded video and the graded playback agree.
     /// </remarks>

@@ -784,6 +784,7 @@ internal static class InProcessAuthoring
         return new VideoPassResult(info, pass.Width, pass.Height, pass.KeyFrames, pass.Fill, pass.FilledFrames)
         {
             Shaping = shaping,
+            Flipped = shaped != null && shaped.Flipped,
             Rotation = shaped != null ? shaped.Rotation : RotationAngle.None,
             TurnedWidth = shaped != null ? shaped.TurnedWidth : info.Width,
             TurnedHeight = shaped != null ? shaped.TurnedHeight : info.Height,

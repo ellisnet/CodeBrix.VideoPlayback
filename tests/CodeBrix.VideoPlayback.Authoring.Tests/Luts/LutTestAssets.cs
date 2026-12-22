@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Xunit;
 
-namespace CodeBrix.VideoPlayback.Tests;
+namespace CodeBrix.VideoPlayback.Authoring.Tests.Luts;
 
 /// <summary>
 /// Finds the ".cube" corpus under <c>tests/assets/LUTs</c>, wherever the test assembly is running from.

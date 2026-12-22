@@ -1,13 +1,13 @@
 using System;
 using System.IO;
-using CodeBrix.VideoPlayback.Color.Luts;
+using CodeBrix.Imaging.ViewTransforms.Luts;
 using SilverAssertions;
 using Xunit;
 
-namespace CodeBrix.VideoPlayback.Tests;
+namespace CodeBrix.VideoPlayback.Authoring.Tests.Luts;
 
 /// <summary>
-/// Reads every ".cube" file in the corpus under <c>tests/assets/LUTs</c> with this repository's own reader.
+/// Reads every ".cube" file in the corpus under <c>tests/assets/LUTs</c> with CodeBrix.Imaging's reader, which is the one playback and authoring use.
 /// </summary>
 /// <remarks>
 /// <para>

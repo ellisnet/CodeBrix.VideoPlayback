@@ -150,13 +150,19 @@ internal abstract class ExportBackdropSource : IDisposable
     }
 
     /// <summary>
-    /// A video, decoded as RGBA through the export's engine; each output time takes the frame shown at or before it.
+    /// A video, decoded as RGBA through the export's engine; each output time takes the frame shown at or before it,
+    /// set upright (flipped, then turned) when the file says it is shown rotated or mirrored.
     /// </summary>
     internal sealed class Moving : ExportBackdropSource
     {
         private readonly IVideoFrameSource source;
         private readonly FrameScaler scaler;
         private readonly byte[] raw;
+        private readonly byte[] upright;
+        private readonly bool flip;
+        private readonly RotationAngle rotation;
+        private readonly int storedWidth;
+        private readonly int storedHeight;
         private readonly int sourceWidth;
         private readonly int sourceHeight;
         private bool hasPending;
@@ -176,10 +182,16 @@ internal abstract class ExportBackdropSource : IDisposable
         {
             source = engine.OpenVideo(path, new VideoSourceOptions { PixelLayout = VideoPixelLayout.Rgba, BitDepth = 8 });
             VideoSourceInfo info = source.Info;
-            sourceWidth = info.Width;
-            sourceHeight = info.Height;
+            storedWidth = info.Width;
+            storedHeight = info.Height;
+
+            // The contract's angle is clockwise, the display matrix's counter-clockwise; the flip comes first.
+            flip = info.IsMirrored;
+            rotation = PlaneRotator.FromDisplayMatrixRotation(-info.RotationDegrees);
+            PlaneRotator.GetRotatedSize(storedWidth, storedHeight, rotation, out sourceWidth, out sourceHeight);
             FrameDuration = info.FrameRate.IsSpecified ? info.FrameRate.FrameDuration : TimeSpan.Zero;
-            raw = new byte[sourceWidth * sourceHeight * 4];
+            raw = new byte[storedWidth * storedHeight * 4];
+            upright = flip || rotation != RotationAngle.None ? new byte[raw.Length] : raw;
             scaler = ScalerFor(sourceWidth, sourceHeight, width, height);
             SourceDuration = info.Duration;
         }
@@ -187,7 +199,7 @@ internal abstract class ExportBackdropSource : IDisposable
         /// <inheritdoc />
         public override bool HasLength => true;
 
-        /// <summary>The size the backdrop video was decoded at.</summary>
+        /// <summary>The size of the backdrop video, upright.</summary>
         public string SourceSize => sourceWidth + "x" + sourceHeight;
 
         /// <summary>True when the backdrop video is a different size from the output and is scaled.</summary>
@@ -222,7 +234,7 @@ internal abstract class ExportBackdropSource : IDisposable
                 // The first frame always counts, so a backdrop that starts a hair late still covers time zero.
                 if (pending.Timestamp > time && hasPicture) break;
 
-                CopyRows(pending.Rgba, raw, sourceWidth * 4, sourceHeight);
+                CopyRows(pending.Rgba, raw, storedWidth * 4, storedHeight);
                 lastTimestamp = pending.Timestamp;
                 hasPicture = true;
                 rawChanged = true;
@@ -234,7 +246,16 @@ internal abstract class ExportBackdropSource : IDisposable
 
             if (rawChanged)
             {
-                ScaleInto(scaler, raw, sourceWidth, sourceHeight, Pixels, Width, Height);
+                if (upright != raw)
+                {
+                    FrameRotator.Rotate(
+                        ReadOnlyPlanarFrame.CreateRgba(storedWidth, storedHeight, raw, storedWidth * 4),
+                        PlanarFrame.CreateRgba(sourceWidth, sourceHeight, upright, sourceWidth * 4),
+                        rotation,
+                        flipVertical: flip);
+                }
+
+                ScaleInto(scaler, upright, sourceWidth, sourceHeight, Pixels, Width, Height);
                 rawChanged = false;
             }
 

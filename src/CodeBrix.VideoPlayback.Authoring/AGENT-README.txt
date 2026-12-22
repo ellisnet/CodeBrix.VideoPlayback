@@ -222,7 +222,7 @@ KEY NAMESPACES / USINGS
     using CodeBrix.VideoPlayback.Authoring.Encoding;  // the video and audio settings,
                                                       //   frame sizes, encoder names
     using CodeBrix.VideoPlayback.Authoring.Captions;  // AuthoringCaptionInput
-    using CodeBrix.VideoPlayback.Authoring.Effects;   // AuthoringLutInput
+    using CodeBrix.VideoPlayback.Authoring.Effects;   // AuthoringLutInput, AuthoringColorGrading
     using CodeBrix.VideoPlayback.Authoring.Presets;   // the device-class table
     using CodeBrix.VideoPlayback.Authoring.Commands;  // AuthoringCommand, AuthoringProgress
     using CodeBrix.VideoPlayback.Authoring.Export;    // VideoExporter, VideoExportRequest, ExportBackdrop
@@ -486,7 +486,8 @@ AuthoringVideoSettings - the picture
 
   AUTOROTATE is an INPUT option, and the library puts it where ffmpeg will honour
   it - before the -i it belongs to. With it on, a portrait phone recording comes
-  out with TRUE portrait pixels and no rotation left for a player to apply.
+  out with TRUE portrait pixels and no rotation left for a player to apply. A clip
+  marked as MIRRORED (some front cameras do that) is flipped the same way.
 
   THE ONE FILTER CHAIN, and the order it is built in:
         1. scale     the resample first, so everything after works on less
@@ -521,7 +522,8 @@ AuthoringVideoSettings - the picture
                        3-D table and applied tetrahedrally in YUV with the
                        matrix the engine reports (untagged = BT.601, as ffmpeg's
                        scaler assumes); a BT.2020 picture is refused
-        AutoRotate     the engine's clockwise rotation, turned exactly; a
+        AutoRotate     the engine's mirror (a top-to-bottom flip of the stored
+                       picture) and then its clockwise rotation, both exact; a
                        4:2:0 picture with an odd side cannot be turned a quarter
                        and is refused with the reason (AutoRotate = false
                        authors it as stored)
@@ -676,14 +678,35 @@ AuthoringCaptionInput - one text track
   track that went through it would arrive stripped of the parts a player needs.
 
 
+CodeBrixVideoPlaybackAuthoring - ".cube" files during PLAYBACK
+--------------------------------------------------------------
+    static void RegisterColorGrading()
+
+  The playback library reads no ".cube" file on its own. An application that
+  previews one calls this once, at start-up, and LutEffect.FromCubeFile works:
+
+      CodeBrixVideoPlaybackAuthoring.RegisterColorGrading();
+      presenter.Effects.Add(LutEffect.FromCubeFile("teal.cube", 60));
+
+  This is separate from the video-processing engine: previewing needs no engine,
+  and authoring reads a request's tables without this call. AuthoringColorGrading (…Effects) carries
+  grades made in code with CodeBrix.Imaging.ViewTransforms.Luts over to playback:
+
+      static LutEffect CreateEffect(LutLayer layer)     table, curves, or both
+      static Lut3D     ToPlaybackTable(Lut3D table)     Imaging's table -> playback's
+
+  Both libraries have a type called Lut3D. Where one file needs both, name one of
+  them with a using alias.
+
+
 AuthoringLutInput - one step of a colour grade
 -----------------------------------------------
     new AuthoringLutInput(cubePath, applyAtPercent = 100)
         string Path      double ApplyAtPercent      bool HasEffect
 
-  A chain of these is folded into ONE effective table by the playback library's
-  own LutComposer - the same code the presenter uses to fold its own chain - so
-  a grade baked into a file and the same grade applied live are the same
+  A chain of these is folded into ONE effective table by CodeBrix.Imaging's
+  LutComposer - the same code playback reads ".cube" files with once
+  RegisterColorGrading() has been called (below) - so a grade baked into a file and the same grade applied live are the same
   arithmetic and therefore the same colour.
 
   ONE table at 100 percent is handed to ffmpeg as it stands; there is nothing to
@@ -722,7 +745,7 @@ AuthoringLutInput - one step of a colour grade
 
   So it is the thing to inspect, to diff against last week's grade, or to commit
   beside the video it produced. Any folder in the path is created. A composed
-  table reads back through the playback library's own CubeLutFile.ReadFile and
+  table reads back through CodeBrix.Imaging's CubeLutFile.ReadFile and
   holds what LutComposer.Compose would have produced from the same chain, written
   in the invariant culture like every other table this family writes.
 
@@ -790,7 +813,7 @@ references. Up to four passes, then the same managed muxer:
          Video.FrameSize       (anything but Source)
          Video.FrameRate       (above 0, in either FrameRateMode)
          Video.Luts            (a grade that is not empty)
-         Video.AutoRotate      (true, and the source carries a rotation)
+         Video.AutoRotate      (true, and the source is rotated or mirrored)
      and never otherwise: a request that needs none of them reads the source
      directly. The intermediate is large; it lives in TemporaryFolder and is
      deleted like every other intermediate. The prepare pass needs the ffmpeg
@@ -831,6 +854,7 @@ prepare pass, when the request's own settings need it, is a real ffmpeg command
 (RunsFFmpeg = true) on the ffmpeg engine; on any other engine it is one
 "prepare pass" line per in-process step instead, RunsFFmpeg = false, in the
 order they run:
+    flip vertical                             (real runs only - a mirrored source)
     rotate <90|180|270>                       (real runs only - the source decides)
     scale <WxH|long-side-N|short-side-N> <lanczos3|bilinear|default-filter>
     fps <num>/<den> drop/dup
@@ -852,7 +876,7 @@ an odd size was cropped.
 <input> is the source, or the prepared intermediate when there is a prepare
 pass. result.Commands holds the same objects for what REALLY ran; it differs
 from the dry run only where the source decided: Auto finding no alpha (no alpha
-pass, no fill), a rotated source (a prepare pass the dry run could not see),
+pass, no fill), a rotated or mirrored source (a prepare pass the dry run could not see),
 and Include on a source without alpha (the alpha pass reads nothing). Progress
 for the in-process passes is reported from frames and samples counted, with or
 without SourceDuration.
@@ -1238,9 +1262,9 @@ LiveAuthoringWriter
   writer for an output whose recording file is still there is REFUSED - recover
   it, or delete it and its ".live." files, first.
   HOW MUCH A CRASH COSTS: nothing of the picture or of the Opus and FLAC sound
-  beyond what was being written at that instant. The Vorbis encoder hands over
-  whole Ogg pages of a few kilobytes, so a crash can also cost the Vorbis sound
-  of the last page not yet completed. A power cut can cost more: what the
+  beyond what was being written at that instant. Vorbis sound is written in whole
+  Ogg pages; the live writer completes one at least every half second of sound, so
+  a crash can also cost up to about half a second of Vorbis sound. A power cut can cost more: what the
   operating system had not yet written out is lost, and the rest is recovered
   the same way.
 
@@ -1394,7 +1418,8 @@ THE BACKDROP (a master file WITH an alpha-plane track - nothing else composites)
     ExportBackdrop.FromColour(0xRRGGBB)            default: 0x808080, 50% grey
     ExportBackdrop.FromImage(path)                 JPG/PNG/... via CodeBrix.Imaging
     ExportBackdrop.FromImageRgba(w, h, rgbaBytes)  your own decoder's pixels
-    ExportBackdrop.FromVideo(path)                 decoded through the same engine
+    ExportBackdrop.FromVideo(path)                 decoded through the same engine,
+                                                   set upright if rotated/mirrored
   * Straight-alpha "over"; the output is always the SOURCE's size. An image or
     video of another size is scaled to it with the core's FrameScaler (default
     filter) - once for an image, frame by frame for a video.

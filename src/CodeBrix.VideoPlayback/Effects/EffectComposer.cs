@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using CodeBrix.VideoPlayback.Color;
 using CodeBrix.VideoPlayback.Color.Luts;
 
 namespace CodeBrix.VideoPlayback.Effects;
@@ -16,11 +17,10 @@ namespace CodeBrix.VideoPlayback.Effects;
 /// samples it once per pixel.
 /// </para>
 /// <para>
-/// <b>The arithmetic is not here.</b> Filling the grid and folding a table into it is
-/// <see cref="LutComposer" />'s work, in the core package, and this class is the presenter-side face of it -
-/// so the table an application sees at playback and the table the authoring tools bake into a ".cube" file
-/// are produced by the very same code. What lives here is the effect-chain protocol and the grid the atlas
-/// is written from.
+/// A finished table is folded in here. A grade read from a file folds ITSELF in, through the
+/// <see cref="IColorGradingProvider" /> that read it - with the usual provider that is the very code the
+/// authoring library bakes a ".cube" file with, so a grade shown at playback and the same grade baked into a
+/// file are the same colours.
 /// </para>
 /// <para>
 /// The grid always runs over 0 to 1, because that is the range a decoded frame's colour arrives in. A LAYER
@@ -121,7 +121,7 @@ public sealed class EffectComposer
     internal float[] Nodes => nodes;
 
     /// <summary>Puts the grid back to the table that changes nothing.</summary>
-    public void Reset() => LutComposer.FillIdentity(nodes, Size);
+    public void Reset() => Lut3D.FillIdentity(nodes, Size);
 
     /// <summary>Composes a three-dimensional table onto whatever the grid already holds.</summary>
     /// <param name="lut">The table to apply after the effects already composed.</param>
@@ -134,28 +134,53 @@ public sealed class EffectComposer
     /// How much of it to apply, 0 to 100. Values outside are clamped; 0 changes nothing.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="lut" /> is null.</exception>
-    public void ApplyLut(Lut3D lut, double applyAtPercent) =>
-        LutComposer.ApplyLayer(nodes, lut, applyAtPercent, Interpolation);
+    public void ApplyLut(Lut3D lut, double applyAtPercent)
+    {
+        if (lut == null) throw new ArgumentNullException(nameof(lut));
+        if (!(applyAtPercent > 0d)) return;
 
-    /// <summary>Composes a set of per-channel curves onto whatever the grid already holds.</summary>
-    /// <param name="lut">The curves to apply after the effects already composed.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="lut" /> is null.</exception>
-    public void ApplyLut(Lut1D lut) => ApplyLut(lut, 100d);
+        // Mixed exactly as CodeBrix.Imaging's composer mixes a table, so a finished table played here and the same
+        // table baked by the authoring library agree to the bit. Keep the two in step.
+        float blend = applyAtPercent >= 100d ? 1f : (float)(applyAtPercent / 100d);
 
-    /// <summary>Composes part of a set of per-channel curves onto whatever the grid already holds.</summary>
-    /// <param name="lut">The curves to apply after the effects already composed.</param>
+        for (int index = 0; index < nodes.Length; index += 3)
+        {
+            lut.Sample(
+                nodes[index],
+                nodes[index + 1],
+                nodes[index + 2],
+                Interpolation,
+                out float red,
+                out float green,
+                out float blue);
+
+            if (blend >= 1f)
+            {
+                nodes[index] = red;
+                nodes[index + 1] = green;
+                nodes[index + 2] = blue;
+                continue;
+            }
+
+            nodes[index] += (red - nodes[index]) * blend;
+            nodes[index + 1] += (green - nodes[index + 1]) * blend;
+            nodes[index + 2] += (blue - nodes[index + 2]) * blend;
+        }
+    }
+
+    /// <summary>Composes a grade from a provider onto whatever the grid already holds.</summary>
+    /// <param name="grade">The grade to apply after the effects already composed.</param>
     /// <param name="applyAtPercent">
-    /// How much of them to apply, 0 to 100. Values outside are clamped; 0 changes nothing.
+    /// How much of it to apply, 0 to 100. Values outside are clamped; 0 changes nothing.
     /// </param>
-    /// <exception cref="ArgumentNullException"><paramref name="lut" /> is null.</exception>
-    public void ApplyLut(Lut1D lut, double applyAtPercent) =>
-        LutComposer.ApplyLayer(nodes, lut, applyAtPercent, Interpolation);
+    /// <exception cref="ArgumentNullException"><paramref name="grade" /> is null.</exception>
+    public void ApplyGrade(IColorGrade grade, double applyAtPercent = 100d)
+    {
+        if (grade == null) throw new ArgumentNullException(nameof(grade));
+        if (!(applyAtPercent > 0d)) return;
 
-    /// <summary>Composes one layer of a chain onto whatever the grid already holds.</summary>
-    /// <param name="layer">
-    /// The layer, carrying its own apply-at percentage. Null, or a layer applied at nothing, changes nothing.
-    /// </param>
-    public void ApplyLayer(LutLayer layer) => LutComposer.ApplyLayer(nodes, layer, Interpolation);
+        grade.Apply(nodes, Math.Min(applyAtPercent, 100d), Interpolation);
+    }
 
     /// <summary>Composes an arbitrary colour function onto whatever the grid already holds.</summary>
     /// <param name="transform">The function, called once for every node of the grid.</param>

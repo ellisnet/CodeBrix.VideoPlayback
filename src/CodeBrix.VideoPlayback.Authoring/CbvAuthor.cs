@@ -18,6 +18,7 @@ using CodeBrix.VideoPlayback.Codecs;
 using CodeBrix.VideoPlayback.Decoding;
 using CodeBrix.VideoPlayback.Sources;
 using CodeBrix.VideoProcessing.Core;
+using CodeBrix.VideoProcessing.Core.Frames;
 using CodeBrix.VideoProcessing.Core.Media;
 using CodeBrix.VideoProcessing.Core.Tools;
 
@@ -532,10 +533,10 @@ public static class CbvAuthor
             survey.SubtitleStreams.Add(description);
         }
 
-        // Chapters are read by an engine with external tools - the ffmpeg engine, through ffprobe. Any other
-        // (Android's MediaExtractor has no chapter API) reports none whatever the file holds, so its empty list
-        // is not taken for an answer: the run says what was checked and what was not.
-        if (InProcessAuthoring.IsFFmpegEngine(engine))
+        // An engine that reads chapters says so (VideoProcessorCapabilities.Chapters). One that does not - Android's
+        // MediaExtractor has no chapter API - reports none whatever the file holds, so its empty list is not taken
+        // for an answer: the run says what was checked and what was not.
+        if (engine.Supports(VideoProcessorCapabilities.Chapters))
         {
             survey.ChapterCount = media.Chapters.Count;
         }
@@ -1025,6 +1026,7 @@ public static class CbvAuthor
     {
         List<string> needs = InProcessAuthoring.SettingsNeedingPreparePass(request, lut.HasGrade);
         if (request.Video.AutoRotate && stream.RotationDegrees % 360 != 0) needs.Add("AutoRotate");
+        if (request.Video.AutoRotate && needs.Count == 0 && IsMirrored(request, engine)) needs.Add("AutoRotate");
 
         prepare = false;
         if (needs.Count == 0) return null;
@@ -1040,13 +1042,24 @@ public static class CbvAuthor
         return shaping;
     }
 
+    // A mirrored source that needs no turn: only the frame source reports the mirror, not the analysis. Asked only
+    // when nothing else calls for preparation, because either path sets a mirrored picture upright once it runs.
+    private static bool IsMirrored(VideoAuthoringRequest request, IVideoProcessor engine)
+    {
+        using IVideoFrameSource source = engine.OpenVideo(
+            request.SourcePath,
+            new VideoSourceOptions { PixelLayout = CodeBrix.VideoProcessing.Core.Frames.VideoPixelLayout.I420, BitDepth = 8 });
+        return source.Info.IsMirrored;
+    }
+
     // The in-process shaping's lines, listed where the ffmpeg prepare pass's command would be: ahead of the video
     // pass, in the order the steps ran, none of them an FFmpeg command.
     private static void AddShapingCommands(VideoPassResult picture, List<AuthoringCommand> commands)
     {
         if (picture.Shaping == null) return;
 
-        foreach (string line in picture.Shaping.DescribeRun(picture.Rotation, picture.TurnedWidth, picture.TurnedHeight))
+        foreach (string line in picture.Shaping.DescribeRun(
+            picture.Flipped, picture.Rotation, picture.TurnedWidth, picture.TurnedHeight))
         {
             commands.Add(new AuthoringCommand(InProcessAuthoring.PreparePassLabel, line, false));
         }

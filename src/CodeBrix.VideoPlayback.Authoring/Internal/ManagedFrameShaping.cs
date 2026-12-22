@@ -1,23 +1,25 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using CodeBrix.Imaging.ViewTransforms.Luts;
+using CodeBrix.VideoPlayback.Authoring.Effects;
 using CodeBrix.VideoPlayback.Authoring.Encoding;
-using CodeBrix.VideoPlayback.Color.Luts;
 using CodeBrix.VideoPlayback.Processing;
 using CodeBrix.VideoProcessing.Core.Frames;
+using PlaybackTable = CodeBrix.VideoPlayback.Color.Luts.Lut3D;
 
 namespace CodeBrix.VideoPlayback.Authoring.Internal;
 
 /// <summary>
 /// The in-process stand-in for the ffmpeg prepare pass: what an in-process run does to the decoded picture when
 /// the engine is NOT the ffmpeg one and the request asks for a frame size, a frame rate, a colour grade or a
-/// rotated source turned upright - served by the core's managed processing primitives
+/// rotated or mirrored source set upright - served by the core's managed processing primitives
 /// (<c>CodeBrix.VideoPlayback.Processing</c>).
 /// </summary>
 /// <remarks>
 /// <para>
-/// THE ORDER is the prepare pass's own, so the two paths agree frame for frame: the rotation first (FFmpeg
-/// applies it while decoding, ahead of every filter), then <c>scale</c>, then <c>fps</c>, then <c>lut3d</c>. A
+/// THE ORDER is the prepare pass's own, so the two paths agree frame for frame: the mirror and the rotation
+/// first (FFmpeg applies both while decoding, ahead of every filter), then <c>scale</c>, then <c>fps</c>, then <c>lut3d</c>. A
 /// frame rate given for <see cref="AuthoringFrameRateMode.Encoder" /> is an <c>fps</c> filter after the grade on
 /// the FFmpeg command line; dropping and duplicating whole frames before or after a per-frame grade gives the
 /// same pictures, so here it always runs before the grade and a dropped frame is never graded.
@@ -36,7 +38,7 @@ internal sealed class ManagedFrameShaping
     {
     }
 
-    /// <summary>Whether a rotated source is turned upright.</summary>
+    /// <summary>Whether a rotated source is turned upright, and a mirrored one flipped back.</summary>
     internal bool AutoRotate { get; private set; }
 
     /// <summary>The frame size to scale to; <see cref="AuthoringFrameSize.Source" /> for none.</summary>
@@ -58,7 +60,7 @@ internal sealed class ManagedFrameShaping
     internal int FrameRateDenominator { get; private set; }
 
     /// <summary>The colour grade's table, or null for no grade (or a dry run, which reads no table).</summary>
-    internal Lut3D Lut { get; private set; }
+    internal PlaybackTable Lut { get; private set; }
 
     /// <summary>Whether the request grades the picture at all.</summary>
     internal bool HasGrade { get; private set; }
@@ -70,8 +72,8 @@ internal sealed class ManagedFrameShaping
     internal bool ConvertsFrameRate => FrameRateNumerator > 0;
 
     /// <summary>
-    /// True when the request's own settings shape the picture - everything except a rotated source, which only
-    /// reading the source can reveal.
+    /// True when the request's own settings shape the picture - everything except a rotated or mirrored source,
+    /// which only reading the source can reveal.
     /// </summary>
     internal bool ShapesFromRequest => !FrameSize.IsSourceSize || ConvertsFrameRate || HasGrade;
 
@@ -120,17 +122,22 @@ internal sealed class ManagedFrameShaping
     /// <remarks>
     /// The core's <see cref="PlaneRotator.FromDisplayMatrixRotation" /> takes FFmpeg's COUNTER-clockwise
     /// display-matrix angle; the engine contract states the clockwise one, so the sign is turned round on the
-    /// way in. The contract has no way to report a MIRRORED display matrix, so no flip is ever applied.
+    /// way in. The mirror is reported on its own - see <see cref="FlipFor" />.
     /// </remarks>
     internal RotationAngle RotationFor(int rotationDegrees) =>
         AutoRotate && rotationDegrees % 360 != 0
             ? PlaneRotator.FromDisplayMatrixRotation(-rotationDegrees)
             : RotationAngle.None;
 
-    /// <summary>True when a source with this rotation needs any shaping at all.</summary>
-    /// <param name="rotationDegrees">The source's clockwise rotation.</param>
-    /// <returns>True when something would change.</returns>
-    internal bool IsNeededFor(int rotationDegrees) => ShapesFromRequest || RotationFor(rotationDegrees) != RotationAngle.None;
+    /// <summary>Whether a source is flipped top to bottom, BEFORE the turn <see cref="RotationFor" /> gives.</summary>
+    /// <param name="isMirrored">Whether the source is shown mirrored (<c>VideoSourceInfo.IsMirrored</c>).</param>
+    /// <returns>True to flip; always false when AutoRotate is off.</returns>
+    /// <remarks>
+    /// The engine contract reads a mirroring display matrix as a top-to-bottom flip of the STORED picture followed
+    /// by the clockwise rotation, which is exactly what FFmpeg's own autorotate shows for every quarter turn. The
+    /// order matters: after a quarter turn the same flip would have to be left to right.
+    /// </remarks>
+    internal bool FlipFor(bool isMirrored) => AutoRotate && isMirrored;
 
     /// <summary>The size a picture of the given (already turned) size is scaled to.</summary>
     /// <param name="width">The width after rotation.</param>
@@ -187,7 +194,7 @@ internal sealed class ManagedFrameShaping
 
     /// <summary>
     /// The deterministic lines a dry run lists for the managed steps the request alone decides, in the order
-    /// they run. A rotation is not among them: only reading the source can reveal it.
+    /// they run. A flip or a rotation is not among them: only reading the source can reveal it.
     /// </summary>
     /// <returns>The lines - <c>scale ...</c>, <c>fps ...</c>, <c>grade ...</c> - possibly none.</returns>
     internal List<string> DescribeDryRun()
@@ -206,14 +213,16 @@ internal sealed class ManagedFrameShaping
     }
 
     /// <summary>The lines a real run lists for the managed steps that ran, in the order they ran.</summary>
+    /// <param name="flipped">Whether each frame was flipped top to bottom, before the turn.</param>
     /// <param name="rotation">The turn applied.</param>
     /// <param name="turnedWidth">The width after the turn.</param>
     /// <param name="turnedHeight">The height after the turn.</param>
-    /// <returns>The lines - <c>rotate ...</c>, <c>scale ...</c>, <c>fps ...</c>, <c>grade ...</c>.</returns>
-    internal List<string> DescribeRun(RotationAngle rotation, int turnedWidth, int turnedHeight)
+    /// <returns>The lines - <c>flip vertical</c>, <c>rotate ...</c>, <c>scale ...</c>, <c>fps ...</c>, <c>grade ...</c>.</returns>
+    internal List<string> DescribeRun(bool flipped, RotationAngle rotation, int turnedWidth, int turnedHeight)
     {
-        List<string> lines = new List<string>(4);
+        List<string> lines = new List<string>(5);
 
+        if (flipped) lines.Add("flip vertical");
         if (rotation != RotationAngle.None) lines.Add("rotate " + Number((int)rotation));
 
         if (!FrameSize.IsSourceSize)
@@ -372,15 +381,15 @@ internal sealed class ManagedFrameShaping
 
     // A single plain 3-D table is used as it stands - the very table FFmpeg's lut3d reads; anything else (the
     // composed table is always plain, but a single 1-D or shaper-plus-cube file is not) is folded into one 3-D
-    // table by the core's one composer.
-    private static Lut3D LoadTable(string path)
+    // table by the composer the ffmpeg path uses.
+    private static PlaybackTable LoadTable(string path)
     {
         try
         {
             CubeLut cube = CubeLutFile.ReadFile(path);
-            if (cube.IsThreeDimensional && !cube.IsCombined) return cube.Lut3D;
+            if (cube.IsThreeDimensional && !cube.IsCombined) return AuthoringColorGrading.ToPlaybackTable(cube.Lut3D);
 
-            return LutComposer.Compose(new[] { LutLayer.FromCube(cube) });
+            return AuthoringColorGrading.ToPlaybackTable(LutComposer.Compose(new[] { LutLayer.FromCube(cube) }));
         }
         catch (Exception ex) when (ex is not VideoAuthoringException)
         {

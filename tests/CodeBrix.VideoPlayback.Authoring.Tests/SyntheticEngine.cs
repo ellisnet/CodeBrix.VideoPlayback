@@ -226,6 +226,7 @@ internal sealed class SyntheticEngine : IVideoProcessor, IExternalToolHost
                 SourceHasAlpha = clip.Alpha,
                 HasAlpha = alpha,
                 RotationDegrees = clip.RotationDegrees,
+                IsMirrored = clip.Mirrored,
                 ColorRange = VideoColorRange.Limited,
                 ColorMatrix = matrix,
             };

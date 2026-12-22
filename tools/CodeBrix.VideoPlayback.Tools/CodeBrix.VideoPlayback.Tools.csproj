@@ -18,6 +18,8 @@
   -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\CodeBrix.VideoPlayback\CodeBrix.VideoPlayback.csproj" />
+    <!-- lutbake folds tables with CodeBrix.Imaging, which the authoring library brings. -->
+    <ProjectReference Include="..\..\src\CodeBrix.VideoPlayback.Authoring\CodeBrix.VideoPlayback.Authoring.csproj" />
   </ItemGroup>
 
 </Project>

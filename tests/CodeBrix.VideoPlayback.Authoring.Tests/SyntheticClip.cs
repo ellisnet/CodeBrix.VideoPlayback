@@ -30,6 +30,7 @@ public sealed class SyntheticClip
     /// <param name="rateDenominator">The frame rate's denominator.</param>
     /// <param name="alpha">Whether it carries an alpha plane.</param>
     /// <param name="rotationDegrees">The CLOCKWISE rotation a player applies for display (0, 90, 180, 270).</param>
+    /// <param name="mirrored">Whether a player flips the stored picture top to bottom before that rotation.</param>
     public SyntheticClip(
         int width,
         int height,
@@ -38,7 +39,8 @@ public sealed class SyntheticClip
         int rateNumerator = 10,
         int rateDenominator = 1,
         bool alpha = false,
-        int rotationDegrees = 0)
+        int rotationDegrees = 0,
+        bool mirrored = false)
     {
         Width = width;
         Height = height;
@@ -47,6 +49,7 @@ public sealed class SyntheticClip
         Rate = new FrameRate(rateNumerator, rateDenominator);
         Alpha = alpha;
         RotationDegrees = rotationDegrees;
+        Mirrored = mirrored;
     }
 
     /// <summary>The stored width.</summary>
@@ -69,6 +72,9 @@ public sealed class SyntheticClip
 
     /// <summary>The clockwise display rotation.</summary>
     public int RotationDegrees { get; }
+
+    /// <summary>Whether a player flips the stored picture top to bottom before the rotation.</summary>
+    public bool Mirrored { get; }
 
     /// <summary>The duration: the frame count at the frame rate.</summary>
     public TimeSpan Duration => Rate.TimestampOf(FrameCount);
@@ -161,7 +167,7 @@ public sealed class SyntheticClip
 
     /// <summary>
     /// Writes the clip losslessly (FFV1 in Matroska, BT.709 studio range) for the ffmpeg engine and the ffmpeg
-    /// prepare pass to read, stamped with the clip's display rotation.
+    /// prepare pass to read, stamped with the clip's display rotation and mirror.
     /// </summary>
     /// <param name="path">Where to write it.</param>
     /// <returns>The path.</returns>
@@ -170,7 +176,8 @@ public sealed class SyntheticClip
         string folder = Path.GetDirectoryName(path);
         Directory.CreateDirectory(folder);
         string raw = Path.Combine(folder, Path.GetFileNameWithoutExtension(path) + ".raw");
-        string stored = RotationDegrees == 0 ? path : Path.Combine(folder, "stored-" + Path.GetFileName(path));
+        bool stamped = RotationDegrees != 0 || Mirrored;
+        string stored = !stamped ? path : Path.Combine(folder, "stored-" + Path.GetFileName(path));
 
         using (FileStream file = new FileStream(raw, FileMode.Create, FileAccess.Write))
         {
@@ -201,14 +208,17 @@ public sealed class SyntheticClip
                 .ForceFormat("matroska"))
             .ProcessSynchronously();
 
-        if (RotationDegrees != 0)
+        if (stamped)
         {
+            // ffmpeg's flip options flip AFTER the turn: the same stored flip is left to right once turned a quarter.
+            string flip = !Mirrored ? string.Empty : RotationDegrees % 180 == 0 ? " -display_vflip" : " -display_hflip";
+
             FFMpegArguments
                 .FromFileInput(stored, false, input => input.WithCustomArgument(
-                    "-display_rotation " + Number(-RotationDegrees)))
+                    "-display_rotation " + Number(-RotationDegrees) + flip))
                 .OutputToFile(path, true, output => output
                     .CopyChannel()
-                    .ForceFormat("matroska"))
+                    .ForceFormat(Mirrored ? "mov" : "matroska"))
                 .ProcessSynchronously();
         }
 

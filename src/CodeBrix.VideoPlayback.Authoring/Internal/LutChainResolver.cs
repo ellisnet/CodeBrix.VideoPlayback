@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using CodeBrix.Imaging.ViewTransforms.Luts;
 using CodeBrix.VideoPlayback.Authoring.Effects;
-using CodeBrix.VideoPlayback.Color.Luts;
 
 namespace CodeBrix.VideoPlayback.Authoring.Internal;
 
@@ -13,7 +13,7 @@ namespace CodeBrix.VideoPlayback.Authoring.Internal;
 /// <remarks>
 /// <para>
 /// One table applied at 100 percent is handed over as it stands - there is nothing to compose and no reason
-/// to rewrite a file. Anything else is folded by the core's <see cref="LutComposer" />, with its defaults
+/// to rewrite a file. Anything else is folded by CodeBrix.Imaging's <see cref="LutComposer" />, with its defaults
 /// (tetrahedral sampling, the automatic output size, the 0-to-1 domain), and written to a temporary file.
 /// </para>
 /// <para>
@@ -23,7 +23,7 @@ namespace CodeBrix.VideoPlayback.Authoring.Internal;
 /// on naming the caller's own file. Either way the kept path holds the table this video was graded with.
 /// </para>
 /// <para>
-/// That composer is the same code the playback presenter uses to fold ITS chain, which is the whole point:
+/// Playback reads ".cube" files through the same code (<see cref="ImagingColorGradingProvider" />), which is the point:
 /// a grade baked into a file and the same grade applied live are the same arithmetic, so they are the same
 /// colour.
 /// </para>

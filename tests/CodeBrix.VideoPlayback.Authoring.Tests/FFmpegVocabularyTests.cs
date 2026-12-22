@@ -439,7 +439,7 @@ public class FFmpegVocabularyTests
         //Arrange
         using WorkFolder work = new WorkFolder("fake-tools-survey");
         FakeExternalTools tools = new FakeExternalTools();
-        SyntheticEngine engine = new SyntheticEngine(new SyntheticClip(128, 72), "fake-ffmpeg", tools: tools)
+        SyntheticEngine engine = new SyntheticEngine(new SyntheticClip(128, 72), "fake-ffmpeg", CodeBrix.VideoProcessing.Core.VideoProcessorCapabilities.Chapters, tools: tools)
         {
             SubtitleStreams = new[]
             {
@@ -466,6 +466,48 @@ public class FFmpegVocabularyTests
         notes.Should().Contain("the source's own subtitle stream(s) #2 subrip (eng) were NOT carried");
         notes.Should().Contain("the source's own 2 chapter(s) were NOT carried");
         notes.Should().NotContain("but not for chapters");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_survey_trusts_the_chapter_capability_and_not_the_engines_tools(bool readsChapters)
+    {
+        //Arrange
+        using WorkFolder work = new WorkFolder("chapter-capability");
+        SyntheticEngine engine = new SyntheticEngine(
+            new SyntheticClip(128, 72),
+            "other",
+            readsChapters ? CodeBrix.VideoProcessing.Core.VideoProcessorCapabilities.Chapters : default)
+        {
+            Chapters = new[]
+            {
+                new CodeBrix.VideoProcessing.Core.Media.ChapterInfo { Index = 0, End = TimeSpan.FromSeconds(1), Title = "One" },
+            },
+        };
+        VideoAuthoringRequest request = new VideoAuthoringRequest
+        {
+            Flavour = VideoAuthoringFlavour.Bespoke,
+            SourcePath = WriteDummySource(work),
+            OutputPath = work.File("clip.cbv"),
+            TemporaryFolder = work.Path,
+            ValidateProfile = false,
+        };
+        request.Video.Encoder = AuthoringVideoEncoder.Av1Package;
+        request.Video.SpeedPreset = 8;
+        request.Audio.Include = false;
+        VideoAuthoringResult result;
+
+        //Act
+        using (EngineScope.Use(engine))
+        {
+            result = CbvAuthor.Write(request);
+        }
+
+        //Assert
+        string notes = string.Join("\n", result.Notes);
+        notes.Contains("the source's own 1 chapter(s) were NOT carried").Should().Be(readsChapters);
+        notes.Contains("but not for chapters").Should().Be(!readsChapters);
     }
 
     [Fact]

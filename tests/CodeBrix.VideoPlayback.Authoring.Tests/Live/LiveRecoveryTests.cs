@@ -84,6 +84,32 @@ public class LiveRecoveryTests
         result.Status.AudioFramesWritten.Should().BeLessThan(2 * 48000);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(30)]
+    public void A_crash_costs_quiet_vorbis_sound_no_more_than_about_half_a_second(int writes)
+    {
+        //Arrange
+        using WorkFolder work = new WorkFolder("live-recover-quiet-vorbis");
+        LiveAuthoringRequest request = LiveTestMedia.Request(work, VideoAuthoringFlavour.Bespoke, "clip.cbv");
+        string recording;
+
+        //Act
+        using (LiveAuthoringWriter writer = new LiveAuthoringWriter(request))
+        {
+            for (int i = 0; i < 30; i++) writer.WriteFrame(LiveTestMedia.Frame(request.Width, request.Height, i));
+            int frames = 3 * LiveTestMedia.SampleRate / writes;
+            for (int i = 0; i < writes; i++) writer.WriteAudio(new float[frames * request.Audio.Channels]);
+            recording = LiveTestMedia.SnapshotAsIfCrashed(writer, work.File("crashed"));
+        }
+
+        LiveAuthoringResult result = LiveAuthoringWriter.Recover(recording);
+
+        //Assert
+        result.Status.AudioFramesWritten.Should().BeGreaterThan(3 * LiveTestMedia.SampleRate * 4 / 5);
+        result.Status.AudioFramesWritten.Should().BeLessThanOrEqualTo(3 * LiveTestMedia.SampleRate);
+    }
+
     [Fact]
     public void A_master_with_alpha_is_recovered_with_both_planes_cut_to_the_frames_they_both_hold()
     {

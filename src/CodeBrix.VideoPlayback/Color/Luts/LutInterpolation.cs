@@ -12,7 +12,7 @@ namespace CodeBrix.VideoPlayback.Color.Luts;
 /// </para>
 /// <para>
 /// <see cref="Tetrahedral" /> is the default everywhere in this library because it is what colour-grading
-/// tools and FFmpeg's <c>lut3d</c> filter use by default, so a table baked here and applied there agrees.
+/// tools and FFmpeg's <c>lut3d</c> filter use by default, so a table applied here and there agrees.
 /// </para>
 /// </remarks>
 public enum LutInterpolation

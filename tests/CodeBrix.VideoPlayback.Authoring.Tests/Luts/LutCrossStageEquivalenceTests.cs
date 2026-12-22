@@ -1,13 +1,15 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using CodeBrix.Imaging.ViewTransforms.Luts;
+using CodeBrix.VideoPlayback.Authoring.Effects;
 using CodeBrix.VideoPlayback.Color;
-using CodeBrix.VideoPlayback.Color.Luts;
 using CodeBrix.VideoPlayback.Rendering;
 using SilverAssertions;
 using Xunit;
+using PlaybackInterpolation = CodeBrix.VideoPlayback.Color.Luts.LutInterpolation;
 
-namespace CodeBrix.VideoPlayback.Tests;
+namespace CodeBrix.VideoPlayback.Authoring.Tests.Luts;
 
 /// <summary>
 /// Bakes an effective table out of a chain with percentages, then applies it to the SAME pixels twice - once
@@ -37,10 +39,10 @@ public class LutCrossStageEquivalenceTests
     private const int Height = 48;
 
     [Theory]
-    [InlineData(LutInterpolation.Tetrahedral)]
-    [InlineData(LutInterpolation.Trilinear)]
+    [InlineData(PlaybackInterpolation.Tetrahedral)]
+    [InlineData(PlaybackInterpolation.Trilinear)]
     public void An_effective_table_applied_by_ffmpeg_and_by_the_processor_path_agree_to_a_measured_bound(
-        LutInterpolation interpolation)
+        PlaybackInterpolation interpolation)
     {
         //Arrange
         SkipWhenFfmpegIsAbsent();
@@ -155,8 +157,8 @@ public class LutCrossStageEquivalenceTests
         byte[] source = BuildTestFrame();
 
         //Act
-        byte[] tetrahedral = ApplyWithCpuLutApplier(effective, source, LutInterpolation.Tetrahedral);
-        byte[] trilinear = ApplyWithCpuLutApplier(effective, source, LutInterpolation.Trilinear);
+        byte[] tetrahedral = ApplyWithCpuLutApplier(effective, source, PlaybackInterpolation.Tetrahedral);
+        byte[] trilinear = ApplyWithCpuLutApplier(effective, source, PlaybackInterpolation.Trilinear);
 
         int worst = 0;
         long total = 0;
@@ -251,7 +253,7 @@ public class LutCrossStageEquivalenceTests
     private static byte[] ApplyWithCpuLutApplier(
         Lut3D effective,
         byte[] source,
-        LutInterpolation interpolation)
+        PlaybackInterpolation interpolation)
     {
         using BgraFrameBufferPool pool = new BgraFrameBufferPool();
         BgraFrameBuffer surface = pool.Rent(Width, Height);
@@ -265,7 +267,7 @@ public class LutCrossStageEquivalenceTests
             pixels[(pixel * 4) + 3] = 255;
         }
 
-        CpuLutApplier.Apply(effective, surface, interpolation);
+        CpuLutApplier.Apply(AuthoringColorGrading.ToPlaybackTable(effective), surface, interpolation);
 
         byte[] result = new byte[source.Length];
         for (int pixel = 0; pixel < Width * Height; pixel++)

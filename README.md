@@ -92,8 +92,8 @@ Add, as your application needs them:
 * Managed frame processing for engines without FFmpeg: a bilinear and Lanczos scaler, quarter-turn
   rotation and flips, drop/duplicate frame-rate conversion, and 3D LUT grading of YUV frames at 8, 10
   and 12 bits - all working on plain planes, all measured against FFmpeg
-* Colour lookup tables - 1D and 3D, `.cube` reading and writing, and layered chains composed into one
-  resultant table
+* Colour lookup tables applied during playback, with layered chains composed into one resultant table; the
+  Authoring package adds reading `.cube` files
 * Container readers for EBML, Matroska/WebM and `.cbv`, and writers for Matroska/WebM, `.cbv`, IVF and Ogg
 * A codec-neutral decoder seam that decoder packages register themselves into
 * A streamable-profile checker that says whether a file really is laid out the way a `.cbv` promises
@@ -136,7 +136,7 @@ Add, as your application needs them:
 * Scaling, frame-rate conversion, colour grading and rotation for in-process runs: an FFmpeg prepare pass on
   the desktop, and the same steps in managed code on an engine without FFmpeg
 * Device-class presets, applied to a request in one call
-* A colour grade baked from a chain of `.cube` tables with the same composer the presenter uses
+* A colour grade baked from a chain of `.cube` tables with the same arithmetic playback previews them with
 * A dry run that renders every command line - and every in-process pass's settings - without running
   anything
 * A streamable-profile report over the finished file

@@ -4,8 +4,8 @@ Colour lookup tables - the sample corpus, and where every byte of it came from
 ================================================================================
 
 This folder holds .cube colour lookup tables for the LUT effect (the reader is
-src/CodeBrix.VideoPlayback/Color/Luts/CubeLutFile.cs and the effect is
-src/CodeBrix.VideoPlayback/Effects/LutEffect.cs, both in the core library). They
+CubeLutFile in CodeBrix.Imaging, which the Authoring library uses, and the effect
+is src/CodeBrix.VideoPlayback/Effects/LutEffect.cs in the core library). They
 are DATA. Nothing here is compiled into any assembly, nothing here is a
 dependency of anything, and none of the three shipped packages contains a single
 one of these files. They exist so that tests have real files to parse and samples
@@ -308,9 +308,8 @@ Result: of the 21 valid files, 21 parse and 0 fail; of the 2 files in invalid/,
 shaper_3d.cube, for exactly the reason just given. Per-file results, and the
 exact errors each invalid file must produce, are in MANIFEST.txt.
 
-Two things worth knowing about this repository's own reader while reading the
-corpus - both of them changed on 2026-08-29, when the LUT engine moved into
-CodeBrix.VideoPlayback (the core) and gained a writer and a composer:
+Two things worth knowing about the reader (CubeLutFile, in CodeBrix.Imaging) while
+reading the corpus:
 
     * CubeLutFile.Parse HONOURS a domain other than 0..1. It normalises the
       input through [DOMAIN_MIN, DOMAIN_MAX] before the lookup, so a table
@@ -326,7 +325,7 @@ CodeBrix.VideoPlayback (the core) and gained a writer and a composer:
       its own domain, and the pair becomes ONE layer of a composed chain. It too
       is a POSITIVE fixture.
 
-Both files parse cleanly by the format's own rules, and this reader now applies
+Both files parse cleanly by the format's own rules, and the reader applies
 them as those rules mean.
 
 

@@ -8,7 +8,7 @@ namespace CodeBrix.VideoPlayback.Authoring.Effects;
 /// One ".cube" colour lookup table in an authoring chain, together with how much of it to apply.
 /// </summary>
 /// <remarks>
-/// This is the authoring-side twin of the presenter's LutEffect and of the core's LutLayer: the same file,
+/// This is the authoring-side twin of the presenter's LutEffect: the same file,
 /// the same percentage, and - because the chain is folded by the same composer - the same resulting colour.
 /// Instances are immutable.
 /// </remarks>

@@ -2,11 +2,11 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
-using CodeBrix.VideoPlayback.Color.Luts;
+using CodeBrix.Imaging.ViewTransforms.Luts;
 using SilverAssertions;
 using Xunit;
 
-namespace CodeBrix.VideoPlayback.Tests;
+namespace CodeBrix.VideoPlayback.Authoring.Tests.Luts;
 
 /// <summary>
 /// Runs the <c>lutbake</c> verb the way the authoring pipeline will, and checks that the file it writes is
@@ -26,12 +26,12 @@ public class LutBakeCommandTests
     {
         //Arrange
         SkipWhenToolsAreNotBuilt();
-        string directory = TestAssets.CreateTemporaryDirectory("lutbake");
+        string directory = Directory.CreateTempSubdirectory("codebrix-lutbake-").FullName;
 
         try
         {
-            Lut3D first = LutComposerTests.Twist(17);
-            Lut3D second = LutComposerTests.Curve(17, 2.4f);
+            Lut3D first = TestTables.Twist(17);
+            Lut3D second = TestTables.Curve(17, 2.4f);
 
             string firstPath = Path.Combine(directory, "twist.cube");
             string secondPath = Path.Combine(directory, "curve.cube");
@@ -76,11 +76,11 @@ public class LutBakeCommandTests
     {
         //Arrange
         SkipWhenToolsAreNotBuilt();
-        string directory = TestAssets.CreateTemporaryDirectory("lutbake-sample");
+        string directory = Directory.CreateTempSubdirectory("codebrix-lutbake-sample-").FullName;
 
         try
         {
-            Lut1D gamma = LutComposerTests.Gamma(256, 2.2f);
+            Lut1D gamma = TestTables.Gamma(256, 2.2f);
             string gammaPath = Path.Combine(directory, "gamma.cube");
             string bakedPath = Path.Combine(directory, "effective.cube");
 
@@ -116,11 +116,11 @@ public class LutBakeCommandTests
     {
         //Arrange
         SkipWhenToolsAreNotBuilt();
-        string directory = TestAssets.CreateTemporaryDirectory("lutbake-defaults");
+        string directory = Directory.CreateTempSubdirectory("codebrix-lutbake-defaults-").FullName;
 
         try
         {
-            Lut3D table = LutComposerTests.Curve(65, 1.8f);
+            Lut3D table = TestTables.Curve(65, 1.8f);
             string tablePath = Path.Combine(directory, "curve65.cube");
             string bakedPath = Path.Combine(directory, "effective.cube");
             CubeLutFile.Write(table, tablePath, null);
@@ -146,7 +146,7 @@ public class LutBakeCommandTests
     {
         //Arrange
         SkipWhenToolsAreNotBuilt();
-        string directory = TestAssets.CreateTemporaryDirectory("lutbake-usage");
+        string directory = Directory.CreateTempSubdirectory("codebrix-lutbake-usage-").FullName;
 
         try
         {

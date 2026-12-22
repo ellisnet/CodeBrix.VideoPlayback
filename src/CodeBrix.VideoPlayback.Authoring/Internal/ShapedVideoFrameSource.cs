@@ -33,6 +33,7 @@ internal sealed class ShapedVideoFrameSource : IVideoFrameSource
     private readonly IVideoFrameSource inner;
     private readonly ManagedFrameShaping shaping;
     private readonly bool alphaOnly;
+    private readonly bool flip;
     private readonly RotationAngle rotation;
     private readonly int turnedWidth;
     private readonly int turnedHeight;
@@ -68,6 +69,7 @@ internal sealed class ShapedVideoFrameSource : IVideoFrameSource
                 + source.PixelLayout + ".");
         }
 
+        flip = shaping.FlipFor(source.IsMirrored);
         rotation = shaping.RotationFor(source.RotationDegrees);
         PlaneRotator.GetRotatedSize(source.Width, source.Height, rotation, out turnedWidth, out turnedHeight);
         shaping.TargetSize(turnedWidth, turnedHeight, out width, out height);
@@ -110,6 +112,7 @@ internal sealed class ShapedVideoFrameSource : IVideoFrameSource
             SourceHasAlpha = source.SourceHasAlpha,
             HasAlpha = !alphaOnly && source.HasAlpha,
             RotationDegrees = rotation == RotationAngle.None ? source.RotationDegrees : 0,
+            IsMirrored = source.IsMirrored && !flip,
             ColorRange = alphaOnly ? CoreColorRange.Full : source.ColorRange,
             ColorMatrix = alphaOnly ? CoreColorMatrix.Unspecified : source.ColorMatrix,
         };
@@ -117,6 +120,9 @@ internal sealed class ShapedVideoFrameSource : IVideoFrameSource
 
     /// <summary>What the shaped frames are: their size, rate and layout after shaping.</summary>
     public VideoSourceInfo Info { get; }
+
+    /// <summary>Whether every frame is flipped top to bottom, before the turn.</summary>
+    internal bool Flipped => flip;
 
     /// <summary>The turn applied to every frame.</summary>
     internal RotationAngle Rotation => rotation;
@@ -247,18 +253,18 @@ internal sealed class ShapedVideoFrameSource : IVideoFrameSource
         return graded;
     }
 
-    // Copies the decoded frame into owned buffers (as Gray from its alpha plane for the alpha pass), turns it and
-    // scales it.
+    // Copies the decoded frame into owned buffers (as Gray from its alpha plane for the alpha pass), sets it upright
+    // (flip, then turn) and scales it.
     private OwnedFrame Shape(VideoFrameData decoded)
     {
         OwnedFrame frame = alphaOnly ? OwnedFrame.FromAlpha(decoded) : OwnedFrame.FromColour(decoded);
 
-        if (rotation != RotationAngle.None)
+        if (flip || rotation != RotationAngle.None)
         {
             OwnedFrame turned = OwnedFrame.Allocate(turnedWidth, turnedHeight, frame.BitDepth, frame.Gray, frame.Alpha != null);
             try
             {
-                FrameRotator.Rotate(frame.AsReadOnly(), turned.AsWritable(), rotation);
+                FrameRotator.Rotate(frame.AsReadOnly(), turned.AsWritable(), rotation, flipVertical: flip);
             }
             catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException)
             {

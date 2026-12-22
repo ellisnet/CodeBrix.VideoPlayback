@@ -151,8 +151,9 @@ KEY NAMESPACES / USINGS
     using CodeBrix.VideoPlayback.Presentation;  // VideoFramePresenter
     using CodeBrix.VideoPlayback.Frames;        // VideoFrame, VideoFramePlane, the buffer pool
     using CodeBrix.VideoPlayback.Decoding;      // VideoDecoders, IVideoDecoder, colour metadata
-    using CodeBrix.VideoPlayback.Color;         // VideoFrameConverter, BgraFrameBufferPool
-    using CodeBrix.VideoPlayback.Color.Luts;    // Lut3D, Lut1D, CubeLutFile, LutComposer, LutLayer
+    using CodeBrix.VideoPlayback.Color;         // VideoFrameConverter, BgraFrameBufferPool,
+                                                //   ColorGrading, IColorGradingProvider, IColorGrade
+    using CodeBrix.VideoPlayback.Color.Luts;    // Lut3D, LutInterpolation
     using CodeBrix.VideoPlayback.Captions;      // CaptionTrack, CaptionCue, CaptionFiles
     using CodeBrix.VideoPlayback.Chapters;      // Chapter, FfMetadataChapters
     using CodeBrix.VideoPlayback.Sources;       // IMediaSource and the five ways to open one
@@ -315,75 +316,51 @@ VideoFrameConverter (…Color) - planar YUV to BGRA on the CPU
     BgraFrameBufferPool: Rent(width, height) / Return(buffer) / Allocations / Pooled
     BgraFrameBuffer: IntPtr Data, int Width/Height/Stride, Span<byte> AsSpan(), GetRow(row)
 
-Colour lookup tables (…Color.Luts) - the LUT engine
----------------------------------------------------
-Everything about ".cube" lookup tables lives HERE, in the core, with no drawing
-dependency at all - so the same numbers are used when a picture is played back
-and when a grade is baked for the authoring pipeline.
+Colour lookup tables (…Color.Luts) and colour grading (…Color)
+--------------------------------------------------------------
+This library APPLIES colour tables; it does not read or write table files. A
+finished table goes straight in:
 
     Lut3D  - a cube of colours. Size 2..129, Values (red fastest), Sample(...),
              CreateIdentity(size), DomainMinimum/DomainMaximum, HasDefaultDomain
-    Lut1D  - three per-channel curves. Size 2..65536, Red/Green/Blue, Sample(...),
-             CreateIdentity(size), IsMonochrome, the same domain members
     LutInterpolation.Tetrahedral (the default, and FFmpeg's) | Trilinear
              A presenter exposes the same enum as EffectInterpolation, where it
              governs the folding, the shader's read of the composed atlas and
              the processor path alike.
 
-    CubeLutFile - the ".cube" format, and the ONLY format supported
-        CubeLut ReadFile(string path)
-        CubeLut Read(Stream stream, string fallbackName = null)
-        CubeLut Parse(string text, string fallbackName = null)
-        void    Write(Lut3D lut, string path, string title = null)
-        void    Write(Lut1D lut, string path, string title = null)
-        void    Write(Lut3D|Lut1D lut, Stream stream, string title = null)
-        string  ToText(Lut3D|Lut1D lut, string title = null)
-        string  Format(float value)   // plain decimal, invariant, reversible
+".cube" FILES are read by a colour-grading provider the application registers,
+once, when it starts. Nothing is registered by default:
 
-    CubeLut - what a file held: Title, Name, Lut3D, Lut1D, IsThreeDimensional,
-        IsCombined (a shaper AND a table, Resolve's dialect), ToLayer(percent)
+    IColorGradingProvider  string Name { get; }
+                           IColorGrade ReadCubeFile(string path)
+                           IColorGrade ReadCube(Stream stream, string fallbackName)
+    IColorGrade            string Name { get; }
+                           void Apply(Span<float> colors, double applyAtPercent,
+                                      LutInterpolation interpolation)
+    ColorGrading           static Provider (null when none), Register(provider)
+                           (replaces an earlier one), Clear()
 
-    LutLayer - one table in a chain, with how much of it to apply
-        new LutLayer(Lut3D lut, double applyAtPercent = 100, string name = null)
-        new LutLayer(Lut1D lut, double applyAtPercent = 100, string name = null)
-        new LutLayer(Lut1D shaper, Lut3D lut, double applyAtPercent = 100, ...)
-        LutLayer.FromCubeFile(path, applyAtPercent = 100)
-        ApplyAtPercent (clamped 0..100), HasEffect, Size, IsShaped
+    // PackageReference: CodeBrix.VideoPlayback.Authoring.MitLicenseForever
+    using CodeBrix.VideoPlayback.Authoring;
+    CodeBrixVideoPlaybackAuthoring.RegisterColorGrading();        // at start-up
 
-    LutComposer - the effective-table engine
-        Lut3D Compose(IReadOnlyList<LutLayer> layers)
-        Lut3D Compose(IReadOnlyList<LutLayer> layers, LutComposerOptions options)
-        bool  TryComposeCurves(layers, options, out Lut1D curves)
-        int   GetOutputSize(layers)
-        bool  TryGetChainDomain(layers, out float[] minimum, out float[] maximum)
-        void  FillIdentity(Span<float> lattice, int size)
-        void  ApplyLayer(Span<float> lattice, LutLayer layer, LutInterpolation)
+    presenter.Effects.Add(LutEffect.FromCubeFile("teal.cube", 60));
 
-    LutComposerOptions: Interpolation, OutputSize,
-        OutputDomainMinimum, OutputDomainMaximum
+Without a provider LutEffect.FromCubeFile throws InvalidOperationException saying
+exactly that; the picture is never silently left ungraded. Playing video, applying
+a Lut3D and writing your own IVideoFrameEffect need no provider.
 
 How a chain folds, in one line:
 
-    colour = colour + ((layer.Sample(colour) - colour) * (percent / 100))
+    colour = colour + ((effect(colour) - colour) * (percent / 100))
 
-walked over the nodes of the OUTPUT table, each layer sampled at ITS OWN size
-and over ITS OWN domain. Order matters. A layer at 0 is skipped. The output is
-as many nodes a side as the largest layer, never below 33 and never above 65,
-and its own domain is 0 to 1 unless you ask for another - which is what a
-decoded picture and FFmpeg's raw video both carry.
+walked over the nodes of the chain's grid, each table sampled at ITS OWN size and
+over ITS OWN domain. Order matters. An effect at 0 is skipped.
 
-    Lut3D effective = LutComposer.Compose(new[]
-    {
-        LutLayer.FromCubeFile("film-stock.cube", 70),
-        LutLayer.FromCubeFile("cool-shadows.cube"),
-    });
-
-    CubeLutFile.Write(effective, "effective.cube", "my grade");
-    // then, at authoring time:  ffmpeg -vf lut3d=file=effective.cube ...
-
-The same chain reaches playback through LutEffect and EffectComposer, below,
-which are composed by this very code. There is exactly ONE implementation of
-this arithmetic.
+To make, fold and WRITE ".cube" files use CodeBrix.Imaging, namespace
+CodeBrix.Imaging.ViewTransforms.Luts (CubeLutFile, LutLayer, LutComposer, Lut1D and
+its own Lut3D); the Authoring package brings it. The provider above uses the same
+code, so a grade previewed and the same grade baked are the same colours.
 
 Sources (…Sources) - five ways in
 ----------------------------------
@@ -797,18 +774,18 @@ graphics context, a frame or a window.
                            void Compose(EffectComposer composer)
 
     LutEffect              new LutEffect(Lut3D lut [, string name [, double percent]])
-                           new LutEffect(Lut1D lut [, string name [, double percent]])
-                           new LutEffect(LutLayer layer)
+                           new LutEffect(IColorGrade grade, double percent = 100)
                            static LutEffect FromCubeFile(string path [, double percent])
-                           static LutEffect FromCube(CubeLut cube, double percent = 100)
-                           ApplyAtPercent, Layer, Lut3D, Lut1D
+                               (needs a registered provider - see ColorGrading)
+                           ApplyAtPercent, Lut3D or Grade (the other is null)
 
     EffectComposer         const int DefaultSize = 33
                            new EffectComposer(int size = DefaultSize)
                            static Lut3D Compose(IEnumerable<IVideoFrameEffect> effects,
                                                 int size = DefaultSize)
                            Size, NodeCount, Interpolation
-                           Reset(), ApplyLut(...), ApplyLayer(layer),
+                           Reset(), ApplyLut(lut, percent),
+                           ApplyGrade(grade, percent),
                            Apply(VideoColorTransform transform),
                            GetNode(r, g, b, out red, out green, out blue), ToLut3D()
 
@@ -993,8 +970,8 @@ samples of each destination row are written.
         Emit(previousFrame, fps.GetOutputTimestamp(d.FirstOutputIndex + i));
     // ... and at the end: d = fps.Complete(endPts, 1001, 30000);
 
-    // Grade a frame with a .cube look, staying in YUV.
-    var grader = new PlanarLutGrader(CubeLutFile.ReadFile("look.cube").Lut3D);
+    // Grade a frame with a table, staying in YUV.
+    var grader = new PlanarLutGrader(lut);              // a Lut3D
     grader.Apply(source, destination, VideoMatrixCoefficients.Bt709,
                  VideoColorRange.Limited);
 
@@ -1531,12 +1508,14 @@ carry a source's end trim into        OggAudioWriter.Complete(finalGranulePositi
 split a Vorbis codecPrivate           OggAudioStream.SplitXiphCodecPrivate(...)
 checksum an Ogg page                  OggChecksum.Compute(page)  -- NOT EbmlCrc32
 name the built-in raw decoder         VideoDecoders.BuiltInRawVideoFactory
-read a .cube lookup table             CubeLutFile.ReadFile(path)
-fold several .cube tables into one    LutComposer.Compose(layers)
-  (each with its own strength)        LutLayer.FromCubeFile(path, percent)
-write the result out for FFmpeg       CubeLutFile.Write(effective, path, title)
+play with a .cube look                add CodeBrix.VideoPlayback.Authoring, call
+                                        CodeBrixVideoPlaybackAuthoring
+                                          .RegisterColorGrading() once, then
+                                        LutEffect.FromCubeFile(path, percent)
+fold, write or make .cube files       CodeBrix.Imaging.ViewTransforms.Luts
+                                        (the Authoring package brings it)
 fold a chain of effects into one      EffectComposer.Compose(effects)
-  table, with no presenter            LutEffect.FromCubeFile(path, percent)
+  table, with no presenter
 resize a frame without FFmpeg         new FrameScaler(layout, sw, sh, dw, dh,
                                         PlaneScaler.ChooseDefault(...)).Scale(src, dst)
 resize one plane                      PlaneScaler.Scale(src, sw, sh, sstride, dst,
@@ -1545,7 +1524,7 @@ turn a picture upright                FrameRotator.Rotate(src, dst,
                                         PlaneRotator.FromDisplayMatrixRotation(deg))
 change the frame rate (drop/dup)      new FrameRateResampler(num, den); Push(...)
                                         per frame, Complete(...) at the end
-apply a .cube grade to a YUV frame    new PlanarLutGrader(lut).Apply(src, dst,
+apply a Lut3D table to a YUV frame    new PlanarLutGrader(lut).Apply(src, dst,
                                         matrix, range)
 work out where a picture goes         VideoStretchMath.ComputeDestination(...)
 find out why it failed                catch VideoPlaybackException, or session.MediaFailed
@@ -1557,8 +1536,8 @@ Signatures worth memorising:
     bool  VideoFramePresenter.TryTakeLatest(out VideoFrame frame)
     VideoFrame VideoFrame.Retain()
     void  VideoFrameConverter.ToBgra32(VideoFrame frame, Span<byte> destination, int stride)
-    Lut3D LutComposer.Compose(IReadOnlyList<LutLayer> layers)
-    void  CubeLutFile.Write(Lut3D lut, string path, string title = null)
+    void  ColorGrading.Register(IColorGradingProvider provider)
+    LutEffect LutEffect.FromCubeFile(string path, double applyAtPercent)
     void  VideoDecoders.Register(IVideoDecoderFactory factory)
     bool  AudioDecoders.IsCodecSupported(string codecId)
     CbvAuthoringResult CbvAuthoring.Write(CbvAuthoringRequest request)

@@ -7,6 +7,7 @@ using CodeBrix.VideoPlayback.Effects;
 using CodeBrix.VideoPlayback.Frames;
 using CodeBrix.VideoPlayback.Rendering;
 using CodeBrix.VideoPlayback.Skia.Internal;
+using CodeBrix.VideoPlayback.Tests;
 using SilverAssertions;
 using SkiaSharp;
 using Xunit;
@@ -132,7 +133,7 @@ public class LutShaderInterpolationTests
             byte[] graded = RenderWithShader(frame, atlas, Nodes, interpolation, null);
 
             string cubePath = Path.Combine(directory, "effective.cube");
-            CubeLutFile.Write(effective, cubePath, "effective");
+            TestCubeFile.Write(effective, cubePath);
 
             //Act - FFmpeg is handed exactly the pixels the shader started the lookup from
             byte[] throughFfmpeg = ToBgra(
@@ -243,7 +244,7 @@ public class LutShaderInterpolationTests
         };
 
         presenter.Effects.Add(new LutEffect(Twist(17), "twist", 70d));
-        presenter.Effects.Add(new LutEffect(Gamma(256, 2.2f), "gamma", 35d));
+        presenter.Effects.Add(new LutEffect(Twist(9), "coarser twist", 35d));
 
         //Act
         Lut3D tetrahedral = presenter.GetResultantLut();
@@ -273,10 +274,19 @@ public class LutShaderInterpolationTests
             File.Exists(FfmpegPath),
             $"FFmpeg is not installed at '{FfmpegPath}'; it is the oracle this test compares against.");
 
-    private static Lut3D BuildEffectiveTable() =>
-        LutComposer.Compose(
-            new[] { new LutLayer(Twist(17), 70d), new LutLayer(Gamma(256, 2.2f), 35d) },
-            new LutComposerOptions { OutputSize = Nodes });
+    private static Lut3D BuildEffectiveTable()
+    {
+        EffectComposer composer = new EffectComposer(Nodes);
+        composer.ApplyLut(Twist(17), 70d);
+        composer.Apply((ref float red, ref float green, ref float blue) =>
+        {
+            red += (MathF.Pow(red, 2.2f) - red) * 0.35f;
+            green += (MathF.Pow(green, 2.2f) - green) * 0.35f;
+            blue += (MathF.Pow(blue, 2.2f) - blue) * 0.35f;
+        });
+
+        return composer.ToLut3D();
+    }
 
     /// <summary>Writes a table into the atlas image the presenter would have built for it.</summary>
     /// <param name="lut">The resultant table, whose size must be the atlas size.</param>
@@ -487,17 +497,6 @@ public class LutShaderInterpolationTests
         }
 
         return new Lut3D(size, values);
-    }
-
-    private static Lut1D Gamma(int size, float exponent)
-    {
-        float[] curve = new float[size];
-        for (int point = 0; point < size; point++)
-        {
-            curve[point] = MathF.Pow(point / (float)(size - 1), exponent);
-        }
-
-        return new Lut1D(curve);
     }
 
     private static float Clamp(float value) => value < 0f ? 0f : (value > 1f ? 1f : value);
