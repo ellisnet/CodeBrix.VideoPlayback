@@ -85,6 +85,11 @@ public sealed class SkiaVideoPresenter : IDisposable
     private bool backendResolved;
     private bool renderPathReported;
     private string resolvedReason = string.Empty;
+    private string processorCause = string.Empty;
+
+    // Under GpuAuto: why the device could not compose a video, and the shape of that video. Null while it can.
+    private string deviceRefusal;
+    private (int Width, int Height, VideoPixelLayout Layout, int BitDepth, bool Alpha) refusedShape;
     private bool allowEffectsOnCpu;
     private bool effectsChainDirty = true;
     private bool effectsActive;
@@ -178,8 +183,16 @@ public sealed class SkiaVideoPresenter : IDisposable
 
     /// <summary>Which render path to use, and what to do when the graphics one is unavailable.</summary>
     /// <remarks>
+    /// <para>
     /// Changing this takes effect at the next composition. The change is announced through
     /// <see cref="RenderPathChanged" /> once it has actually happened.
+    /// </para>
+    /// <para>
+    /// <see cref="VideoRenderPath.GpuAuto" /> also covers a device that is there but cannot compose this one
+    /// video - a picture larger than its largest texture, say. That video moves to the processor, starting with
+    /// the frame that was refused, and <see cref="RenderPathChanged" /> says why. The device is tried again when
+    /// a video of another size or format arrives, and after <see cref="UseGpu" /> or a change of this property.
+    /// </para>
     /// </remarks>
     public VideoRenderPath RenderPath
     {
@@ -188,6 +201,7 @@ public sealed class SkiaVideoPresenter : IDisposable
         {
             if (renderPath == value) return;
             renderPath = value;
+            deviceRefusal = null;
             renderPathReported = false;
             effectsChainDirty = true;
         }
@@ -472,6 +486,7 @@ public sealed class SkiaVideoPresenter : IDisposable
         if (ReferenceEquals(grContext, graphicsContext)) return;
 
         grContext = graphicsContext;
+        deviceRefusal = null;
         renderPathReported = false;
         effectsChainDirty = true;
     }
@@ -501,7 +516,7 @@ public sealed class SkiaVideoPresenter : IDisposable
             wanted = VideoRenderBackend.Cpu;
             reason = "the render path is set to Cpu.";
         }
-        else if (HasUsableContext())
+        else if (HasUsableContext() && deviceRefusal == null)
         {
             wanted = VideoRenderBackend.Gpu;
             reason = "a graphics context is available.";
@@ -510,19 +525,22 @@ public sealed class SkiaVideoPresenter : IDisposable
         {
             throw new VideoPlaybackException(
                 grContext == null
-                    ? "This presenter's RenderPath is GpuNoFallback, but it has no graphics context: pass a "
-                      + "GRContext to the SkiaVideoPresenter constructor or call UseGpu(GRContext) before "
-                      + "drawing, or set RenderPath to GpuAuto to let it fall back to the processor."
-                    : "This presenter's RenderPath is GpuNoFallback, and the GRContext it was given has been "
-                      + "abandoned: supply a live one with UseGpu(GRContext), or set RenderPath to GpuAuto to "
-                      + "let it fall back to the processor.");
+                    ? "This video's RenderPath is GpuNoFallback, but there is no graphics device to compose it on: "
+                      + "the application's window is not drawn on one, or has not handed it over yet. Set RenderPath "
+                      + "to GpuAuto to let the video fall back to the processor."
+                    : "This video's RenderPath is GpuNoFallback, and the graphics device it was composed on has been "
+                      + "lost or closed. Set RenderPath to GpuAuto to let the video fall back to the processor until "
+                      + "the application has a new one.");
         }
         else
         {
             wanted = VideoRenderBackend.Cpu;
-            reason = grContext == null
-                ? "no graphics context was supplied, so the processor path is running instead."
-                : "the graphics context has been abandoned, so the processor path is running instead.";
+            processorCause = grContext == null
+                ? "no graphics context was supplied"
+                : !HasUsableContext()
+                    ? "the graphics context has been abandoned"
+                    : "the graphics device could not compose this video (" + deviceRefusal.TrimEnd('.') + ")";
+            reason = processorCause + ", so the processor path is running instead.";
         }
 
         resolvedReason = reason;
@@ -552,14 +570,13 @@ public sealed class SkiaVideoPresenter : IDisposable
     public bool Update()
     {
         ThrowIfDisposed();
-        VideoRenderBackend backend = ResolveRenderPath();
+        ResolveRenderPath();
 
         if (!source.TryTakeLatest(out VideoFrame frame)) return false;
 
         try
         {
-            ReportRenderPathOnce(backend);
-            Compose(frame, backend);
+            ComposeOrFallBack(frame);
         }
         finally
         {
@@ -612,9 +629,7 @@ public sealed class SkiaVideoPresenter : IDisposable
         VideoFrame frame = composedFrame;
         if (frame == null) return;
 
-        VideoRenderBackend backend = ResolveRenderPath();
-        ReportRenderPathOnce(backend);
-        Compose(frame, backend);
+        ComposeOrFallBack(frame);
         Invalidated?.Invoke(this, EventArgs.Empty);
     }
 
@@ -643,7 +658,31 @@ public sealed class SkiaVideoPresenter : IDisposable
         ThrowIfDisposed();
 
         Update();
+        DrawComposition(canvas, destination, stretch);
+    }
 
+    /// <summary>
+    /// Draws the picture that is already composed into a canvas, without collecting a newer frame.
+    /// </summary>
+    /// <param name="canvas">The canvas to draw into - the host view's.</param>
+    /// <param name="destination">The rectangle in that canvas the video should occupy.</param>
+    /// <param name="stretch">How to fit the picture into the rectangle. Letterboxed by default.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="canvas" /> is null.</exception>
+    /// <exception cref="ObjectDisposedException">The presenter has been disposed.</exception>
+    /// <remarks>
+    /// For a host that calls <see cref="Update" /> itself, to know the size of the picture before it lays it out,
+    /// say. <see cref="Draw" /> after <see cref="Update" /> collects once more, and a frame that arrived in between
+    /// costs a second composition in one paint. Like <see cref="Draw" /> it draws nothing before the first frame.
+    /// </remarks>
+    public void DrawComposedFrame(SKCanvas canvas, SKRect destination, VideoStretch stretch = VideoStretch.Uniform)
+    {
+        if (canvas == null) throw new ArgumentNullException(nameof(canvas));
+        ThrowIfDisposed();
+        DrawComposition(canvas, destination, stretch);
+    }
+
+    private void DrawComposition(SKCanvas canvas, SKRect destination, VideoStretch stretch)
+    {
         if (!hasComposition || surface == null || surfaceWidth <= 0 || surfaceHeight <= 0) return;
 
         SKRect target = ComputeDestinationRect(destination, displayWidth, displayHeight, stretch);
@@ -763,11 +802,41 @@ public sealed class SkiaVideoPresenter : IDisposable
     private bool HasUsableContext() => grContext != null && !grContext.IsAbandoned;
 
     private VideoRenderBackend PeekBackend() =>
-        renderPath != VideoRenderPath.Cpu && HasUsableContext() ? VideoRenderBackend.Gpu : VideoRenderBackend.Cpu;
+        renderPath != VideoRenderPath.Cpu && HasUsableContext() && deviceRefusal == null
+            ? VideoRenderBackend.Gpu
+            : VideoRenderBackend.Cpu;
 
     private void ThrowIfDisposed()
     {
         if (disposed) throw new ObjectDisposedException(nameof(SkiaVideoPresenter));
+    }
+
+    // GpuAuto is permission to use the device, not a demand: a device that cannot compose this video hands it to
+    // the processor, starting with this frame. GpuNoFallback lets the failure out instead.
+    private void ComposeOrFallBack(VideoFrame frame)
+    {
+        (int, int, VideoPixelLayout, int, bool) shape =
+            (frame.Width, frame.Height, frame.Layout, frame.BitDepth, frame.HasAlpha);
+        if (deviceRefusal != null && refusedShape != shape) deviceRefusal = null;
+
+        VideoRenderBackend backend = ResolveRenderPath();
+        ReportRenderPathOnce(backend);
+
+        try
+        {
+            Compose(frame, backend);
+        }
+        catch (VideoPlaybackException refusal)
+            when (backend == VideoRenderBackend.Gpu && renderPath == VideoRenderPath.GpuAuto)
+        {
+            deviceRefusal = refusal.Message;
+            refusedShape = shape;
+            renderPathReported = false;
+
+            backend = ResolveRenderPath();
+            ReportRenderPathOnce(backend);
+            Compose(frame, backend);
+        }
     }
 
     private void Compose(VideoFrame frame, VideoRenderBackend backend)
@@ -1062,10 +1131,8 @@ public sealed class SkiaVideoPresenter : IDisposable
                 ? "CodeBrix.VideoPlayback.Skia: composing on the CPU, because " + resolvedReason
                   + " Configured effects are " + effects + "."
                 : "CodeBrix.VideoPlayback.Skia: composing on the CPU, because "
-                  + (grContext == null
-                      ? "no graphics context was supplied."
-                      : "the graphics context has been abandoned.")
-                  + " Set RenderPath to GpuNoFallback if that should be an error instead. Configured effects are "
+                  + processorCause
+                  + ". Set RenderPath to GpuNoFallback if that should be an error instead. Configured effects are "
                   + effects + ".";
         }
 

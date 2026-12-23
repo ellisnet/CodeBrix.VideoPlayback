@@ -921,6 +921,16 @@ P4. ONE SkSL SHADER, IN A FEW VARIANTS. Rendering/YuvShaderSource - in the CORE
     exactly, in floating point rather than fixed point. Both are shader TEXT and
     shader ARITHMETIC, not a drawing dependency: the core compiles nothing.
 
+P4a. A REFUSED VIDEO GOES TO THE PROCESSOR UNDER GpuAuto. Both presenters compose
+    through ComposeOrFallBack. A VideoPlaybackException from the graphics path is
+    remembered with the shape of the frame (size, layout, depth, alpha), the path
+    is settled again with that reason, and the SAME frame is composed on the
+    processor. The device is tried again when a frame of another shape arrives,
+    when the context changes and when RenderPath is set, never per frame. In the
+    GraphicsCore presenter the processor's picture must still become a texture, so
+    one that is too large for that is scaled down to fit (UploadToFit): without it
+    the fallback failed for the very reason it was needed.
+
 P5. CHROMA SITING IN THE SHADER IS THE COORDINATE, NOT A BRANCH. A luma
     coordinate maps to a chroma coordinate one of three ways per axis: straight
     through when the axis is not subsampled; snapped to the covering texel's
@@ -975,6 +985,29 @@ G1. IT TAKES AN SKGraphiteContext AND MAKES ITS OWN RECORDER. Graphite work is
     each composition before Draw touches the application's canvas, so the
     application's own recording, whenever it is inserted, comes after it.
 
+G1a. OR IT COMPOSES ON THE APPLICATION'S RECORDER, given with
+    UseGpu(context, recorder). Then SubmitRecording does nothing and the work is
+    part of the application's recording. This exists for speed: the extra snap,
+    insert and submit cost the drawing thread about a quarter of a millisecond a
+    frame. It has no counterpart in .Skia, where a GRContext has no recorders. The
+    recorder is never disposed, and never touched after another one is given.
+    THAT LAST PART TOOK A CRASH TO GET RIGHT. Graphite keeps a surface's last
+    drawing on the surface, and writes it into the recorder's upload memory when
+    something needs it - at the latest when the surface is disposed. With a
+    recorder of its own the presenter snaps after every composition, so nothing
+    waits. On the application's recorder it did, and once somebody had destroyed
+    the device (DeviceDestroy) that memory was gone: disposing the surface then
+    wrote into nothing (exit code 139). A device that breaks by itself keeps its
+    memory until its last reference goes (Dawn, DeviceBase::HandleError). So SettleSurface leaves nothing on the surface when a composition ends
+    (a snapshot of one pixel, because no call flushes a Graphite surface), and
+    RetireSurfaces keeps a replaced recorder's surfaces until the application has
+    disposed that recorder. The presenter cannot see the loss itself:
+    SKGraphiteContext.IsDeviceLost is always false on WebGPU, since only Skia's own
+    Vulkan backend implements it.
+    The two surfaces of G2 stay: a host may record its window as a picture and draw
+    that picture later. The thread check is there because Graphite itself notices
+    two threads on one recorder only in debug builds.
+
 G2. TWO DEVICE SURFACES, USED IN TURN. An application may record a Draw and
     submit it later. With one surface the next composition could overwrite the
     picture before that recording ran. Alternating two costs one more surface and
@@ -984,7 +1017,10 @@ G2. TWO DEVICE SURFACES, USED IN TURN. An application may record a Draw and
 
 G3. 10- AND 12-BIT PLANES GO UP AS Rg88, as they do in .Skia and for the same
     reason - see P3. Joining bytes is linear, so linear filtering of chroma still
-    gives the right number.
+    gives the right number - where the filter is precise. Mesa's software adapter
+    blends 8-bit texels in 8 bits, and there a harsh 10-bit chroma pattern came out
+    up to 35 levels wrong (measured 2026-12-22). Graphics cards tested so far are
+    right to 3 levels, which HighBitDepthTests holds.
 
 G4. A CONTEXT OWNS THE CANVAS TOO. A Graphite canvas can only draw images of its
     own context, so on the Cpu path WITH a context the composed picture is

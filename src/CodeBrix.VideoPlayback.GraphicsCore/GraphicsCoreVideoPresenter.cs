@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Diagnostics;
@@ -60,6 +61,12 @@ namespace CodeBrix.VideoPlayback.GraphicsCore;
 /// every composition is recorded, inserted and submitted before <see cref="Draw" /> touches the application's
 /// canvas, so the application's own recording always finds the finished picture.
 /// </para>
+/// <para>
+/// An application that draws its whole frame with one recorder can lend that one with
+/// <see cref="UseGpu(SKGraphiteContext, SKGraphiteRecorder)" />. The compositions are then part of the
+/// application's own recording and nothing is submitted for the video alone, which is the least work on the
+/// drawing thread.
+/// </para>
 /// </remarks>
 public sealed class GraphicsCoreVideoPresenter : IDisposable
 {
@@ -85,15 +92,27 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
 
     private VideoFramePresenter source;
     private SKGraphiteContext graphiteContext;
+    private SKGraphiteRecorder hostRecorder;      // what the application supplied, or null
+    private int hostRecorderThread;               // where the first composition on it ran; 0 before that
     private SKGraphiteContext recorderContext;
-    private SKGraphiteRecorder recorder;
-    private OverlayImageCache overlayImages;
+    private SKGraphiteRecorder recorder;          // what is drawn through now: the application's or this presenter's
+    private bool ownsRecorder;
+    private OverlayImageCache overlayImages;      // only with a recorder of its own
+
+    // Surfaces made on a recorder of the application's that was replaced since. See RetireSurfaces.
+    private readonly List<(SKGraphiteRecorder Recorder, SKSurface Surface)> retiredSurfaces =
+        new List<(SKGraphiteRecorder, SKSurface)>();
     private bool contextChanged;
     private VideoRenderPath renderPath = VideoRenderPath.GpuAuto;
     private VideoRenderBackend activeBackend = VideoRenderBackend.Cpu;
     private bool backendResolved;
     private bool renderPathReported;
     private string resolvedReason = string.Empty;
+    private string processorCause = string.Empty;
+
+    // Under GpuAuto: why the device could not compose a video, and the shape of that video. Null while it can.
+    private string deviceRefusal;
+    private (int Width, int Height, VideoPixelLayout Layout, int BitDepth, bool Alpha) refusedShape;
     private bool allowEffectsOnCpu;
     private bool effectsChainDirty = true;
     private bool effectsActive;
@@ -133,7 +152,7 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
 
     /// <summary>Creates a presenter with no graphics context, which starts on the processor path.</summary>
     /// <remarks>
-    /// Hand it a context later with <see cref="UseGpu" /> and it moves to the graphics path at the next
+    /// Hand it a context later with <see cref="UseGpu(SKGraphiteContext)" /> and it moves to the graphics path at the next
     /// frame.
     /// </remarks>
     public GraphicsCoreVideoPresenter()
@@ -189,10 +208,25 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
     /// <summary>The graphics context the presenter renders on, or null when it has none.</summary>
     public SKGraphiteContext GraphicsContext => graphiteContext;
 
+    /// <summary>
+    /// The application's recorder the presenter composes on, or null when it uses a recorder of its own or none.
+    /// </summary>
+    /// <remarks>See <see cref="UseGpu(SKGraphiteContext, SKGraphiteRecorder)" />.</remarks>
+    public SKGraphiteRecorder GraphicsRecorder => hostRecorder;
+
     /// <summary>Which render path to use, and what to do when the graphics one is unavailable.</summary>
     /// <remarks>
+    /// <para>
     /// Changing this takes effect at the next composition. The change is announced through
     /// <see cref="RenderPathChanged" /> once it has actually happened.
+    /// </para>
+    /// <para>
+    /// <see cref="VideoRenderPath.GpuAuto" /> also covers a device that is there but cannot compose this one
+    /// video - a picture larger than its largest texture, say. That video moves to the processor, starting with
+    /// the frame that was refused, and <see cref="RenderPathChanged" /> says why. The device is tried again when
+    /// a video of another size or format arrives, and after <see cref="UseGpu(SKGraphiteContext)" /> or a change
+    /// of this property.
+    /// </para>
     /// </remarks>
     public VideoRenderPath RenderPath
     {
@@ -201,6 +235,7 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
         {
             if (renderPath == value) return;
             renderPath = value;
+            deviceRefusal = null;
             renderPathReported = false;
             effectsChainDirty = true;
         }
@@ -371,13 +406,17 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
     /// Reading this allocates an image the first time after each composition, so a caller that reads it every
     /// frame gives up the "nothing per frame" guarantee that <see cref="Draw" /> keeps.
     /// </para>
-    /// <para>Null before the first frame has been composed.</para>
+    /// <para>
+    /// Null before the first frame has been composed, and while the picture belongs to a device or recorder that
+    /// is gone. A picture larger than the device's largest texture comes back scaled down to fit it.
+    /// </para>
     /// </remarks>
     public SKImage CurrentImage
     {
         get
         {
             if (disposed || !hasComposition || surface == null) return null;
+            if (surfaceBackend == VideoRenderBackend.Gpu && !IsRecorderUsable()) return null;
 
             return cachedImage ??= surfaceBackend == VideoRenderBackend.Gpu
                 ? CopyComposition()
@@ -494,9 +533,68 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
     public void UseGpu(SKGraphiteContext graphicsContext)
     {
         ThrowIfDisposed();
-        if (ReferenceEquals(graphiteContext, graphicsContext)) return;
+        if (ReferenceEquals(graphiteContext, graphicsContext) && hostRecorder == null) return;
 
+        SetDevice(graphicsContext, null);
+    }
+
+    /// <summary>
+    /// Moves the presenter onto a graphics context and lets it compose on the application's own recorder.
+    /// </summary>
+    /// <param name="graphicsContext">The context the recorder was made by.</param>
+    /// <param name="recorder">
+    /// The recorder the application draws the canvases given to <see cref="Draw" /> with. The presenter does NOT
+    /// take ownership of either and never disposes them.
+    /// </param>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="graphicsContext" /> or <paramref name="recorder" /> is null. To go back to a recorder of the
+    /// presenter's own call <see cref="UseGpu(SKGraphiteContext)" />, and to the processor the same with null.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The presenter has been disposed.</exception>
+    /// <remarks>
+    /// <para>
+    /// <b>What it saves.</b> With <see cref="UseGpu(SKGraphiteContext)" /> every composition is a recording and a
+    /// submission of its own. Here the uploads, the colour shader and the overlays go into the recording the
+    /// application is making anyway, just before the picture is drawn, and the application's own submission
+    /// carries them. The presenter never snaps, inserts or submits - except in
+    /// <see cref="CaptureComposedFrame" />, which cannot read what was not handed over.
+    /// </para>
+    /// <para>
+    /// <b>What the application promises.</b> It calls <see cref="Update" />, <see cref="Recompose" />,
+    /// <see cref="Draw" />, <see cref="DrawComposedFrame" /> and <see cref="CurrentImage" /> only when it may draw
+    /// with the recorder, always on the thread it uses the recorder on, and it snaps, inserts and submits the
+    /// recorder regularly: work composed for a window that is never drawn piles up in it. The recorder needs an
+    /// image provider if a layer draws host-memory images, as for the application's own drawing.
+    /// </para>
+    /// <para>
+    /// <b>When the recorder changes</b> - after a lost device, say - call this again with the new one before the
+    /// next of those calls. The picture on screen is composed again, and the old recorder is not touched any
+    /// more, so it may be gone already.
+    /// </para>
+    /// <para>
+    /// <b>Misuse.</b> A composition on another thread than the first one on this recorder throws
+    /// <see cref="InvalidOperationException" />; call this method again to move to another thread. A recorder that
+    /// has been disposed counts as a lost device. A recorder that another context made cannot be recognised here,
+    /// so make sure of that one yourself.
+    /// </para>
+    /// </remarks>
+    public void UseGpu(SKGraphiteContext graphicsContext, SKGraphiteRecorder recorder)
+    {
+        if (graphicsContext == null) throw new ArgumentNullException(nameof(graphicsContext));
+        if (recorder == null) throw new ArgumentNullException(nameof(recorder));
+        ThrowIfDisposed();
+
+        hostRecorderThread = 0;
+        if (ReferenceEquals(graphiteContext, graphicsContext) && ReferenceEquals(hostRecorder, recorder)) return;
+
+        SetDevice(graphicsContext, recorder);
+    }
+
+    private void SetDevice(SKGraphiteContext graphicsContext, SKGraphiteRecorder recorderOfHost)
+    {
         graphiteContext = graphicsContext;
+        hostRecorder = recorderOfHost;
+        deviceRefusal = null;
         contextChanged = true;
         renderPathReported = false;
         effectsChainDirty = true;
@@ -527,7 +625,7 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
             wanted = VideoRenderBackend.Cpu;
             reason = "the render path is set to Cpu.";
         }
-        else if (HasUsableContext())
+        else if (HasUsableContext() && deviceRefusal == null)
         {
             wanted = VideoRenderBackend.Gpu;
             reason = "a graphics context is available.";
@@ -536,21 +634,22 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
         {
             throw new VideoPlaybackException(
                 graphiteContext == null
-                    ? "This presenter's RenderPath is GpuNoFallback, but it has no graphics context: pass a "
-                      + "SKGraphiteContext to the GraphicsCoreVideoPresenter constructor or call "
-                      + "UseGpu(SKGraphiteContext) before "
-                      + "drawing, or set RenderPath to GpuAuto to let it fall back to the processor."
-                    : "This presenter's RenderPath is GpuNoFallback, and the SKGraphiteContext it was given "
-                      + "has lost its device or been disposed: supply a live one with "
-                      + "UseGpu(SKGraphiteContext), or set RenderPath to GpuAuto to "
-                      + "let it fall back to the processor.");
+                    ? "This video's RenderPath is GpuNoFallback, but there is no graphics device to compose it on: "
+                      + "the application's window is not drawn on one, or has not handed it over yet. Set RenderPath "
+                      + "to GpuAuto to let the video fall back to the processor."
+                    : "This video's RenderPath is GpuNoFallback, and the graphics device it was composed on has been "
+                      + "lost or closed. Set RenderPath to GpuAuto to let the video fall back to the processor until "
+                      + "the application has a new one.");
         }
         else
         {
             wanted = VideoRenderBackend.Cpu;
-            reason = graphiteContext == null
-                ? "no graphics context was supplied, so the processor path is running instead."
-                : "the graphics context has lost its device, so the processor path is running instead.";
+            processorCause = graphiteContext == null
+                ? "no graphics context was supplied"
+                : !HasUsableContext()
+                    ? "the graphics context has lost its device"
+                    : "the graphics device could not compose this video (" + deviceRefusal.TrimEnd('.') + ")";
+            reason = processorCause + ", so the processor path is running instead.";
         }
 
         resolvedReason = reason;
@@ -580,14 +679,13 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
     public bool Update()
     {
         ThrowIfDisposed();
-        VideoRenderBackend backend = ResolveRenderPath();
+        ResolveRenderPath();
 
         if (!source.TryTakeLatest(out VideoFrame frame)) return false;
 
         try
         {
-            ReportRenderPathOnce(backend);
-            Compose(frame, backend);
+            ComposeOrFallBack(frame);
         }
         finally
         {
@@ -640,9 +738,7 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
         VideoFrame frame = composedFrame;
         if (frame == null) return;
 
-        VideoRenderBackend backend = ResolveRenderPath();
-        ReportRenderPathOnce(backend);
-        Compose(frame, backend);
+        ComposeOrFallBack(frame);
         Invalidated?.Invoke(this, EventArgs.Empty);
     }
 
@@ -670,9 +766,38 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
         if (canvas == null) throw new ArgumentNullException(nameof(canvas));
         ThrowIfDisposed();
 
+        Update();
+        DrawComposition(canvas, destination, stretch);
+    }
+
+    /// <summary>
+    /// Draws the picture that is already composed into a canvas, without collecting a newer frame.
+    /// </summary>
+    /// <param name="canvas">The canvas to draw into - the host view's.</param>
+    /// <param name="destination">The rectangle in that canvas the video should occupy.</param>
+    /// <param name="stretch">How to fit the picture into the rectangle. Letterboxed by default.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="canvas" /> is null.</exception>
+    /// <exception cref="VideoPlaybackException">
+    /// The device changed, and the picture could not be composed again on the new one.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The presenter has been disposed.</exception>
+    /// <remarks>
+    /// For a host that calls <see cref="Update" /> itself, to know the size of the picture before it lays it out,
+    /// say. <see cref="Draw" /> after <see cref="Update" /> collects once more, and a frame that arrived in between
+    /// costs a second composition in one paint. Like <see cref="Draw" /> it draws nothing before the first frame.
+    /// </remarks>
+    public void DrawComposedFrame(SKCanvas canvas, SKRect destination, VideoStretch stretch = VideoStretch.Uniform)
+    {
+        if (canvas == null) throw new ArgumentNullException(nameof(canvas));
+        ThrowIfDisposed();
+        DrawComposition(canvas, destination, stretch);
+    }
+
+    private void DrawComposition(SKCanvas canvas, SKRect destination, VideoStretch stretch)
+    {
         // A context that arrived, went or changed with no new frame waiting: what is held belongs to the old
         // one, and this canvas belongs to the new one.
-        if (!Update() && contextChanged && composedFrame != null) Compose(composedFrame, activeBackend);
+        if (contextChanged && composedFrame != null) ComposeOrFallBack(composedFrame);
 
         if (!hasComposition || surface == null || surfaceWidth <= 0 || surfaceHeight <= 0) return;
 
@@ -682,7 +807,8 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
         canvas.ClipRect(destination, SKClipOperation.Intersect, false);
         canvas.Translate(target.Left, target.Top);
         canvas.Scale(target.Width / surfaceWidth, target.Height / surfaceHeight);
-        if (recorder != null && cachedImage != null) canvas.DrawImage(cachedImage, 0f, 0f, BlitSampling);
+        if (recorder != null && cachedImage != null)
+            canvas.DrawImage(cachedImage, SKRect.Create(surfaceWidth, surfaceHeight), BlitSampling);
         else surface.Draw(canvas, 0f, 0f, BlitSampling, null);
         canvas.Restore();
 
@@ -698,7 +824,9 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
     /// <remarks>
     /// The image is always readable on the processor, whichever path composed it, so its pixels can be
     /// encoded, hashed or written to a file. This is the hook for screenshots, and for recording the composed
-    /// output rather than the source.
+    /// output rather than the source. On an application's own recorder (see
+    /// <see cref="UseGpu(SKGraphiteContext, SKGraphiteRecorder)" />) it first hands what that recorder holds to
+    /// the context, in order, so call it between frames and not while one is being drawn.
     /// </remarks>
     public SKImage CaptureComposedFrame()
     {
@@ -765,6 +893,7 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
         effects.CollectionChanged -= OnEffectsChanged;
 
         ReleaseSurface();
+        DisposeRetiredSurfaces(all: true);
         ReleaseRecorder();
 
         lookupAtlasImage?.Dispose();
@@ -788,17 +917,66 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
 
     private void OnEffectsChanged(object sender, NotifyCollectionChangedEventArgs args) => effectsChainDirty = true;
 
-    private bool HasUsableContext() => IsUsable(graphiteContext);
+    private bool HasUsableContext() =>
+        IsUsable(graphiteContext) && (hostRecorder == null || hostRecorder.Handle != IntPtr.Zero);
+
+    private bool IsRecorderUsable() =>
+        recorder != null && recorder.Handle != IntPtr.Zero && IsUsable(recorderContext);
+
+    // Graphite does not say who used a recorder: two threads on one corrupt it without a word.
+    private void RequireHostRecorderThread()
+    {
+        if (ownsRecorder || recorder == null) return;
+
+        int thread = Environment.CurrentManagedThreadId;
+        if (hostRecorderThread == 0) hostRecorderThread = thread;
+        if (hostRecorderThread == thread) return;
+
+        throw new InvalidOperationException(
+            $"This presenter composes on the application's recorder, which thread {hostRecorderThread} has used so far, "
+            + $"and thread {thread} asked it to compose now. A recorder belongs to one thread: call the presenter from "
+            + "the drawing thread, or call UseGpu(context, recorder) again after moving the recorder.");
+    }
 
     private static bool IsUsable(SKGraphiteContext context) =>
         context != null && context.Handle != IntPtr.Zero && !context.IsDeviceLost;
 
     private VideoRenderBackend PeekBackend() =>
-        renderPath != VideoRenderPath.Cpu && HasUsableContext() ? VideoRenderBackend.Gpu : VideoRenderBackend.Cpu;
+        renderPath != VideoRenderPath.Cpu && HasUsableContext() && deviceRefusal == null
+            ? VideoRenderBackend.Gpu
+            : VideoRenderBackend.Cpu;
 
     private void ThrowIfDisposed()
     {
         if (disposed) throw new ObjectDisposedException(nameof(GraphicsCoreVideoPresenter));
+    }
+
+    // GpuAuto is permission to use the device, not a demand: a device that cannot compose this video hands it to
+    // the processor, starting with this frame. GpuNoFallback lets the failure out instead.
+    private void ComposeOrFallBack(VideoFrame frame)
+    {
+        (int, int, VideoPixelLayout, int, bool) shape =
+            (frame.Width, frame.Height, frame.Layout, frame.BitDepth, frame.HasAlpha);
+        if (deviceRefusal != null && refusedShape != shape) deviceRefusal = null;
+
+        VideoRenderBackend backend = ResolveRenderPath();
+        ReportRenderPathOnce(backend);
+
+        try
+        {
+            Compose(frame, backend);
+        }
+        catch (VideoPlaybackException refusal)
+            when (backend == VideoRenderBackend.Gpu && renderPath == VideoRenderPath.GpuAuto)
+        {
+            deviceRefusal = refusal.Message;
+            refusedShape = shape;
+            renderPathReported = false;
+
+            backend = ResolveRenderPath();
+            ReportRenderPathOnce(backend);
+            Compose(frame, backend);
+        }
     }
 
     private void Compose(VideoFrame frame, VideoRenderBackend backend)
@@ -810,6 +988,7 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
         }
 
         EnsureRecorder();
+        RequireHostRecorderThread();
         EnsureSurface(frame, backend);
 
         cachedImage?.Dispose();
@@ -859,6 +1038,7 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
 
     // Leaves the finished picture on the graphics device, where any recorder of the context can draw it, and
     // hands the recorded work over: one recording a composition, holding the upload, the shader and the overlays.
+    // On the application's recorder there is nothing to hand over: the work is part of its recording.
     private void FinishOnDevice(VideoRenderBackend backend)
     {
         if (recorder == null) return;
@@ -873,20 +1053,49 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
         // cannot draw host memory.
         SKImageInfo info = new SKImageInfo(surfaceWidth, surfaceHeight, SKColorType.Bgra8888, SKAlphaType.Premul);
         using SKPixmap pixels = new SKPixmap(info, cpuSurfaceBuffer.Data, cpuSurfaceBuffer.Stride);
-        using SKImage host = SKImage.FromPixels(pixels);
-        cachedImage = host.ToTextureImage(recorder);
+        cachedImage = UploadToFit(pixels);
         SubmitRecording();
 
         if (cachedImage == null)
         {
             throw new VideoPlaybackException(
                 $"The graphics device would not hold the composed {surfaceWidth}x{surfaceHeight} picture as a "
-                + "texture. It may be larger than the device's largest texture.");
+                + "texture.");
         }
+    }
+
+    // A picture larger than the largest texture is what sends a video here in the first place, so it is scaled
+    // down: a texture that size is still larger than any screen.
+    private SKImage UploadToFit(SKPixmap pixels)
+    {
+        int largest = recorder.MaxTextureSize;
+        if (pixels.Width <= largest && pixels.Height <= largest)
+        {
+            using SKImage host = SKImage.FromPixels(pixels);
+            return host.ToTextureImage(recorder);
+        }
+
+        double scale = Math.Min((double)largest / pixels.Width, (double)largest / pixels.Height);
+        using SKBitmap smaller = new SKBitmap(new SKImageInfo(
+            Math.Max(1, (int)(pixels.Width * scale)),
+            Math.Max(1, (int)(pixels.Height * scale)),
+            SKColorType.Bgra8888,
+            SKAlphaType.Premul));
+        using SKPixmap target = smaller.PeekPixels();
+        if (!pixels.ScalePixels(target, BlitSampling)) return null;
+
+        using SKImage scaled = SKImage.FromPixels(target);
+        return scaled.ToTextureImage(recorder);
     }
 
     private void SubmitRecording()
     {
+        if (!ownsRecorder)
+        {
+            SettleSurface();
+            return;
+        }
+
         using SKGraphiteRecording recording = recorder.Snap();
         SKGraphiteInsertStatus status =
             recording == null ? SKGraphiteInsertStatus.InvalidRecording : recorderContext.InsertRecording(recording);
@@ -901,10 +1110,43 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
         recorderContext.Submit();
     }
 
+    // Graphite keeps the last drawing of a surface on the surface until something needs it, and writes it into the
+    // recorder's upload memory then - at the latest when the surface is disposed. That memory is gone when somebody has
+    // destroyed the device, and a surface disposed after that ended the process. So nothing is left on the surface when a
+    // composition ends. There is no call for it alone; a snapshot of one pixel does it, and copies that one pixel.
+    private void SettleSurface()
+    {
+        if (surfaceBackend != VideoRenderBackend.Gpu || surfaceWidth * surfaceHeight <= 1) return;
+        surface.Snapshot(new SKRectI(0, 0, 1, 1))?.Dispose();
+    }
+
+    // The application replaced its recorder, most likely because its device was lost - which Graphite on WebGPU does not
+    // report, so it cannot be asked here. Disposing a surface still speaks to its recorder; once the application has
+    // disposed that, it does not any more.
+    private void RetireSurfaces()
+    {
+        if (surface != null) retiredSurfaces.Add((recorder, surface));
+        if (restingSurface != null) retiredSurfaces.Add((recorder, restingSurface));
+        surface = null;
+        restingSurface = null;
+    }
+
+    private void DisposeRetiredSurfaces(bool all)
+    {
+        for (int i = retiredSurfaces.Count - 1; i >= 0; i--)
+        {
+            if (!all && retiredSurfaces[i].Recorder.Handle != IntPtr.Zero) continue;
+            retiredSurfaces[i].Surface.Dispose();
+            retiredSurfaces.RemoveAt(i);
+        }
+    }
+
     // An image of the composition that later compositions leave alone. It goes through a surface of its own
     // because Graphite does not let one surface be both drawn directly, as Draw does, and snapshotted.
     private SKImage CopyComposition()
     {
+        RequireHostRecorderThread();
+
         SKImageInfo info = new SKImageInfo(surfaceWidth, surfaceHeight, SKColorType.Bgra8888, SKAlphaType.Premul);
         using SKSurface copy = SKSurface.Create(recorder, info);
         if (copy == null) return null;
@@ -919,6 +1161,16 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
     // Waits for the device: this is a screenshot, not something playback does.
     private SKImage ReadBack(SKImageInfo info)
     {
+        if (!IsRecorderUsable()) return null;
+
+        if (!ownsRecorder)
+        {
+            // The application may not have handed the composition over yet, and a read-back sees only what it has.
+            RequireHostRecorderThread();
+            using SKGraphiteRecording pending = recorder.Snap();
+            if (pending != null) recorderContext.InsertRecording(pending);
+        }
+
         SKImage copy = null;
         SKRectI everything = new SKRectI(0, 0, info.Width, info.Height);
 
@@ -935,14 +1187,29 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
     // The recorder belongs to one context, and so does everything drawn or uploaded through it.
     private void EnsureRecorder()
     {
-        SKGraphiteContext wanted = HasUsableContext() ? graphiteContext : null;
-        if (ReferenceEquals(wanted, recorderContext)) return;
+        if (retiredSurfaces.Count > 0) DisposeRetiredSurfaces(all: false);
 
-        if (surfaceBackend == VideoRenderBackend.Gpu) ReleaseSurface();
+        SKGraphiteContext wanted = HasUsableContext() ? graphiteContext : null;
+        SKGraphiteRecorder lent = wanted == null ? null : hostRecorder;
+        if (ReferenceEquals(wanted, recorderContext) && ReferenceEquals(lent, ownsRecorder ? null : recorder)) return;
+
+        if (surfaceBackend == VideoRenderBackend.Gpu)
+        {
+            if (!ownsRecorder) RetireSurfaces();
+            ReleaseSurface();
+        }
+
         cachedImage?.Dispose();
         cachedImage = null;
         ReleaseRecorder();
         if (wanted == null) return;
+
+        if (lent != null)
+        {
+            recorder = lent;
+            recorderContext = wanted;
+            return;
+        }
 
         overlayImages = new OverlayImageCache();
         recorder = wanted.CreateRecorder(-1, overlayImages.FindOrCreate, overlayImages.Dispose);
@@ -954,6 +1221,7 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
                 + "Set RenderPath to Cpu and supply no context to use the processor path instead.");
         }
 
+        ownsRecorder = true;
         recorderContext = wanted;
     }
 
@@ -962,8 +1230,9 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
         renderer.ReleaseUploads();
 
         // The recorder empties the overlay cache itself, while it is still alive.
-        recorder?.Dispose();
+        if (ownsRecorder) recorder?.Dispose();
         recorder = null;
+        ownsRecorder = false;
         overlayImages = null;
         recorderContext = null;
     }
@@ -1171,7 +1440,7 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
     private SKSurface CreateDeviceSurface(int width, int height) =>
         SKSurface.Create(recorder, new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul))
         ?? throw new VideoPlaybackException(
-            $"The graphics context would not make a {width}x{height} BGRA render target, so there is nothing to "
+            $"The graphics device would not make a {width}x{height} BGRA render target, so there is nothing to "
             + "compose the video on. Set RenderPath to GpuAuto to fall back to the processor path, or Cpu to use "
             + "it outright.");
 
@@ -1218,10 +1487,8 @@ public sealed class GraphicsCoreVideoPresenter : IDisposable
                 ? "CodeBrix.VideoPlayback.GraphicsCore: composing on the CPU, because " + resolvedReason
                   + " Configured effects are " + effects + "."
                 : "CodeBrix.VideoPlayback.GraphicsCore: composing on the CPU, because "
-                  + (graphiteContext == null
-                      ? "no graphics context was supplied."
-                      : "the graphics context has lost its device.")
-                  + " Set RenderPath to GpuNoFallback if that should be an error instead. Configured effects are "
+                  + processorCause
+                  + ". Set RenderPath to GpuNoFallback if that should be an error instead. Configured effects are "
                   + effects + ".";
         }
 

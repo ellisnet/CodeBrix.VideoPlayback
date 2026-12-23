@@ -43,6 +43,8 @@ What differs between them is short:
     the canvas given    must belong to the context    any canvas
       to Draw             you supplied, if you
                           supplied one
+    the recorder        the application's own can be      there is none
+                          lent: UseGpu(context, recorder)
 
 One application can reference both packages. The type names SKCanvas, SKImage
 and so on then exist twice, in two namespaces, so import only one of the two in
@@ -210,6 +212,8 @@ Drawing
 
     void Draw(SKCanvas canvas, SKRect destination,
               VideoStretch stretch = VideoStretch.Uniform)
+    void DrawComposedFrame(SKCanvas canvas, SKRect destination,
+              VideoStretch stretch = VideoStretch.Uniform)
     bool Update()
     SKImage CurrentImage { get; }
     SKImage CaptureComposedFrame()
@@ -217,7 +221,9 @@ Drawing
   Draw collects the newest frame, composes it, and blits it - so calling it
   from a paint handler is all most applications ever do. Update does the first
   half only, for an application that wants to compose at a moment of its own
-  choosing. CurrentImage is the composed picture as an image the PRESENTER owns
+  choosing; DrawComposedFrame does the second half only, and belongs with it.
+  Do not follow Update with Draw: Draw collects again, and a frame that arrived
+  in between costs a second composition in the same paint. CurrentImage is the composed picture as an image the PRESENTER owns
   and replaces at the next frame (on the graphics path, an image on the device); CaptureComposedFrame is a copy YOU own and
   must dispose, readable on the processor whichever path composed it.
 
@@ -231,15 +237,46 @@ Choosing a render path
     VideoRenderPath RenderPath { get; set; }        GpuAuto (default) | GpuNoFallback | Cpu
     VideoRenderBackend ActiveRenderPath { get; }    Gpu | Cpu - what is running
     void UseGpu(SKGraphiteContext graphicsContext)  supply or withdraw a context
+    void UseGpu(SKGraphiteContext graphicsContext, SKGraphiteRecorder recorder)
+                                                    compose on YOUR recorder
     SKGraphiteContext GraphicsContext { get; }
+    SKGraphiteRecorder GraphicsRecorder { get; }    yours, or null
     VideoRenderBackend ResolveRenderPath()          settle it now rather than at the first frame
     event RenderPathChanged                         announced when it settles or changes
 
   GpuAuto takes the graphics device when one is there and falls back to the
   processor when it is not - no exception, no error dialogue, the video simply
-  plays. GpuNoFallback is for an application whose picture is WRONG without the
+  plays. The same goes for a video the device is there for but cannot compose (a
+  picture larger than its largest texture, say): it moves to the processor with
+  the refused frame, RenderPathChanged says why, and the device is tried again
+  for a video of another size or format. GpuNoFallback is for an application whose picture is WRONG without the
   effect chain: it fails with a clear message instead of degrading. Cpu forces
   the processor path.
+
+Composing on your own recorder
+
+  With UseGpu(context) every composed frame is a recording and a submission of
+  its own. If you draw your whole frame with ONE recorder, lend it:
+
+    presenter.UseGpu(context, recorder);
+
+  The uploads, the colour shader and the overlays then go into the recording you
+  are making anyway, and your own submission carries them. That is the least work
+  on the drawing thread. What you promise in return:
+
+    - call Update, Recompose, Draw, DrawComposedFrame and CurrentImage only while
+      you may draw with that recorder, always on its thread;
+    - snap, insert and submit it regularly - what is composed for a window that is
+      never drawn piles up in it;
+    - give it an image provider if a layer draws host-memory images;
+    - when you make a new recorder (after a lost device), hand it over before the
+      next of those calls. The picture on screen is composed again, and the old
+      recorder may be gone already.
+
+  CaptureComposedFrame snaps and inserts what your recorder holds, in order, so
+  that it can read the picture: call it between frames, not inside one. Composing
+  on a second thread throws InvalidOperationException, and a disposed recorder
+  counts as a lost device.
 
 Effects
 
@@ -688,6 +725,9 @@ them.
 
 PERFORMANCE TIPS
 ================
+  * LEND THE PRESENTER YOUR RECORDER if you draw the window with one of your own:
+    UseGpu(context, recorder). It saves a submission for every video frame.
+
   * CALL Draw, NOT CurrentImage, IN A PAINT LOOP. Draw blits the composition
     surface with no copy. CurrentImage copies it, which costs an image per
     frame.
@@ -751,6 +791,16 @@ COMMON PITFALLS TO AVOID
   * DO NOT DRAW INTO A CANVAS OF ANOTHER CONTEXT, OR A HOST-MEMORY CANVAS, once
     a context is supplied. To save what is showing, use CaptureComposedFrame;
     to go back to host-memory canvases, call UseGpu(null).
+
+  * DO NOT COMPOSE ON A LENT RECORDER OUTSIDE YOUR FRAME. After
+    UseGpu(context, recorder) the presenter submits nothing itself: a frame
+    composed in a timer or for a hidden window waits in your recorder, with its
+    uploads, until you submit it.
+
+  * DO NOT EXPECT THE PRESENTER TO NOTICE A LOST DEVICE. On WebGPU
+    SKGraphiteContext.IsDeviceLost stays false, so only you can know: listen to
+    your device's lost callback, then call UseGpu with the new context (and
+    recorder), or UseGpu(null) to go on without one.
 
   * DO NOT DISPOSE AN SKGraphiteContext YOU GAVE THE PRESENTER WHILE IT IS STILL
     DRAWING. The presenter does not own it and cannot know. Call
@@ -847,6 +897,7 @@ Paint it letterboxed                  presenter.Draw(canvas, rect)
 Hand over a frame directly            presenter.Present(frame)
 Use the graphics device               new GraphicsCoreVideoPresenter(context)
                                         or UseGpu(context)
+Save a submission per video frame     UseGpu(context, recorder)
 Insist on the graphics device         RenderPath = VideoRenderPath.GpuNoFallback
 Force the processor                   RenderPath = VideoRenderPath.Cpu
 Ask what is running                   presenter.ActiveRenderPath
@@ -860,6 +911,7 @@ Ask whether grades are applied        presenter.EffectsActive
 See the composed grade                presenter.GetResultantLut()
 Show a grade edited while paused      presenter.Recompose()
 Draw over the video                   Layers.Add(myLayer) / Composing += handler
+Compose first, lay out, then paint    presenter.Update() ... presenter.DrawComposedFrame(...)
 Take a screenshot                     using SKImage p = presenter.CaptureComposedFrame()
 Composite it yourself                 presenter.CurrentImage
 Repaint when a frame arrives          presenter.Invalidated

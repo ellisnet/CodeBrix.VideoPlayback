@@ -177,6 +177,8 @@ Drawing
 
     void Draw(SKCanvas canvas, SKRect destination,
               VideoStretch stretch = VideoStretch.Uniform)
+    void DrawComposedFrame(SKCanvas canvas, SKRect destination,
+              VideoStretch stretch = VideoStretch.Uniform)
     bool Update()
     SKImage CurrentImage { get; }
     SKImage CaptureComposedFrame()
@@ -184,7 +186,9 @@ Drawing
   Draw collects the newest frame, composes it, and blits it - so calling it
   from a paint handler is all most applications ever do. Update does the first
   half only, for an application that wants to compose at a moment of its own
-  choosing. CurrentImage is the composed picture as an image the PRESENTER owns
+  choosing; DrawComposedFrame does the second half only, and belongs with it.
+  Do not follow Update with Draw: Draw collects again, and a frame that arrived
+  in between costs a second composition in the same paint. CurrentImage is the composed picture as an image the PRESENTER owns
   and replaces at the next frame; CaptureComposedFrame is a copy YOU own and
   must dispose, readable on the processor whichever path composed it.
 
@@ -199,7 +203,10 @@ Choosing a render path
 
   GpuAuto takes the graphics device when one is there and falls back to the
   processor when it is not - no exception, no error dialogue, the video simply
-  plays. GpuNoFallback is for an application whose picture is WRONG without the
+  plays. The same goes for a video the device is there for but cannot compose (a
+  picture larger than its largest texture, say): it moves to the processor with
+  the refused frame, RenderPathChanged says why, and the device is tried again
+  for a video of another size or format. GpuNoFallback is for an application whose picture is WRONG without the
   effect chain: it fails with a clear message instead of degrading. Cpu forces
   the processor path.
 
@@ -797,6 +804,7 @@ Ask whether grades are applied        presenter.EffectsActive
 See the composed grade                presenter.GetResultantLut()
 Show a grade edited while paused      presenter.Recompose()
 Draw over the video                   Layers.Add(myLayer) / Composing += handler
+Compose first, lay out, then paint    presenter.Update() ... presenter.DrawComposedFrame(...)
 Take a screenshot                     using SKImage p = presenter.CaptureComposedFrame()
 Composite it yourself                 presenter.CurrentImage
 Repaint when a frame arrives          presenter.Invalidated

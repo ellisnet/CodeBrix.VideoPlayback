@@ -253,7 +253,7 @@ public class GraphicsCoreVideoPresenterTests
         //Assert
         resolve.Should().Throw<VideoPlaybackException>()
             .WithMessage("*GpuNoFallback*")
-            .WithMessage("*UseGpu(SKGraphiteContext)*");
+            .WithMessage("*no graphics device*");
     }
 
     [Fact]
@@ -626,6 +626,33 @@ public class GraphicsCoreVideoPresenterTests
         //Assert
         update.Should().Throw<ObjectDisposedException>();
         presenter.Dispose();
+    }
+
+    [Fact]
+    public void DrawComposedFrame_draws_what_is_composed_and_leaves_a_newer_frame_waiting()
+    {
+        //Arrange
+        using PinnedFrameBufferPool pool = new PinnedFrameBufferPool();
+        using GraphicsCoreVideoPresenter presenter = new GraphicsCoreVideoPresenter { RenderPath = VideoRenderPath.Cpu };
+        using SKSurface view = SKSurface.Create(new SKImageInfo(16, 16, SKColorType.Bgra8888, SKAlphaType.Premul));
+        SKRect everything = SKRect.Create(16, 16);
+        using VideoFrame white = TestFrames.CreateFlat(pool, 16, 16, 235, 128, 128, TestFrames.Bt709Limited);
+        using VideoFrame black = TestFrames.CreateFlat(pool, 16, 16, 16, 128, 128, TestFrames.Bt709Limited);
+
+        //Act
+        presenter.DrawComposedFrame(view.Canvas, everything);
+        long drawnBeforeTheFirstFrame = presenter.GetStatistics().FramesDrawn;
+        presenter.Present(white);
+        presenter.Update();
+        presenter.Present(black);
+        presenter.DrawComposedFrame(view.Canvas, everything);
+
+        //Assert
+        drawnBeforeTheFirstFrame.Should().Be(0L);
+        using SKPixmap map = view.PeekPixels();
+        map.GetPixelColor(8, 8).Red.Should().Be((byte)255);
+        presenter.GetStatistics().FramesComposed.Should().Be(1L);
+        presenter.Update().Should().BeTrue("the black frame is still waiting");
     }
 
     private static byte[] CaptureBytes(GraphicsCoreVideoPresenter presenter)
