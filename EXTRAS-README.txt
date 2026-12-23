@@ -410,9 +410,20 @@ measured against the core's own converter with no graphics device in the picture
 at all.
 
 
+tests/CodeBrix.VideoPlayback.GraphicsCore.Tests
+===============================================
+The same suite for the other presenter, and more on the graphics device, because
+that is where the two differ. HeadlessGraphicsContext.cs makes a WebGPU device and
+a Graphite context with no window and runs every test's device work on one thread.
+HighBitDepthTests measures 10- and 12-bit video on the device against the core's
+converter; GraphiteCompositionTests holds the ordering rules (a picture that was
+drawn but not yet submitted is not changed by the next frame). Where no device can
+be had, the device tests skip themselves and name the reason.
+
+
 tests/CodeBrix.VideoPlayback.Authoring.Tests
 ============================================
-The third suite, and the only project in this repository that references a
+The authoring suite, and the only project in this repository that references a
 DECODER package. It is in three layers, and the layering is the point:
 
   * ARGUMENT TESTS assert the exact ffmpeg command text a request renders, and
@@ -477,26 +488,34 @@ text of all six upstream projects.
 
 samples/SimpleCbxVideoPlayer
 ============================
-The application sample: an eight-head player that plays the sample-video corpus
-(AV1 video with Opus or Vorbis sound, in Matroska, WebM and both .cbv flavours)
-and grades the picture with a chain of .cube colour lookup tables while it
-plays. Six CodeBrix.Platform heads (Linux X11, Wayland and frame buffer; macOS;
-Windows Win32-Skia and WPF-Skia) and two native Windows heads (WinUI 3 and WPF)
-share no user-interface code; all eight drive the same playback library through
-one library, src/libs/SimpleCbxVideoPlayer.SkiaVideo, which owns every
-VideoPlayback, .Skia, Dav1d and Opus reference plus the graphics-context seam.
-It is the reference consumer of CodeBrix.VideoPlayback.Skia - the presenter for
-hosts that are not CodeBrix.Platform applications - and it consumes the
-PUBLISHED packages, not project references, so it builds the way an application
-outside this repository would.
+The application sample: ONE PLAYER BUILT TWICE, once on each presenter, so that
+the two can be run side by side and compared. Both play the sample-video corpus
+(AV1 video with Opus or Vorbis sound, in Matroska, WebM and both .cbv flavours),
+grade the picture with a chain of .cube colour lookup tables while it plays, and
+show the same line of statistics - frames a second, frames dropped, and the
+milliseconds a frame takes to compose and draw.
 
-It carries no media of its own: at start-up it walks up from its folder looking
-for tests/assets/authoring and plays what it finds, so run it from inside a
-clone. Its own README.md (samples/SimpleCbxVideoPlayer/README.md) covers the two
-solutions (the six-head one builds anywhere; the Windows one adds the WinUI and
-WPF heads and needs -p:Platform=x64), running each head, the render-path
-drop-down (GpuAuto / GpuNoFallback / Cpu), the LUT panel and the "bake the
-current chain to .cube" button, and the scripted smoke verification.
+  SimpleCbxVideoPlayer.Skia         on CodeBrix.VideoPlayback.Skia. Eight heads:
+      six CodeBrix.Platform ones (Linux X11, Wayland and frame buffer; macOS;
+      Windows Win32-Skia and WPF-Skia) and two native Windows ones (WinUI 3 and
+      WPF). They share no user-interface code; all eight drive the playback
+      library through src/libs/SimpleCbxVideoPlayer.Skia.Video.
+  SimpleCbxVideoPlayer.GraphicsCore on CodeBrix.VideoPlayback.GraphicsCore. Three
+      heads (Linux, macOS, Windows) round one shared program that owns its window
+      and draws its own controls, driving the playback library through
+      src/libs/SimpleCbxVideoPlayer.GraphicsCore.Video. No SkiaSharp anywhere.
+
+The Skia player consumes PACKAGES, so it builds the way an application outside
+this repository would; the GraphicsCore player references this repository's
+projects.
+
+The sample carries no media of its own: at start-up each player walks up from its
+folder looking for tests/assets/authoring and plays what it finds, so run it from
+inside a clone. Its own README.md (samples/SimpleCbxVideoPlayer/README.md) covers
+the two solutions (the Windows one adds the WinUI and WPF heads and needs
+-p:Platform=x64), running each head, comparing the players, the render-path
+choice (GpuAuto / GpuNoFallback / Cpu), the LUT panel and the "bake the current
+chain to .cube" button, and the scripted smoke verification.
 
 
 samples/VideoAuthoringAndroidProof

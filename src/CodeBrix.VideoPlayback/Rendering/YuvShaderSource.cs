@@ -210,6 +210,21 @@ uniform float alphaPremultiplied;
 }
 ";
 
+    /// <summary>The plane reads of every variant, as they are spelled in the source.</summary>
+    private static readonly string[] PlaneReads =
+    {
+        "yPlane.eval(coordinate)",
+        "uPlane.eval(chroma)",
+        "vPlane.eval(chroma)",
+        "aPlane.eval(coordinate)",
+    };
+
+    /// <summary>Joins a sample's two bytes into what a 16-bit single-channel texture would have returned.</summary>
+    private const string JoinBytes = @"float joinBytes(half4 texel) {
+    return ((float(texel.r) * 255.0) + (float(texel.g) * 65280.0)) * (1.0 / 65535.0);
+}
+";
+
     /// <summary>
     /// The name of the child the alpha plane is bound to, in the alpha variants. The variant also takes two
     /// uniforms: <c>alphaScale</c>, which turns the plane's normalised sample into opacity (1 for an 8-bit
@@ -284,6 +299,38 @@ uniform float alphaPremultiplied;
         return Preamble + AlphaUniforms + head.Substring(Preamble.Length) + AlphaLookupTail;
     }
 
+    /// <summary>
+    /// Builds the shader source for the plain variant, for planes stored the way the presenter's graphics
+    /// library can hold them.
+    /// </summary>
+    /// <param name="withAlpha">True for the variant that reads <see cref="AlphaChild" />.</param>
+    /// <param name="storage">How the plane samples are stored in the textures the shader reads.</param>
+    /// <returns>
+    /// The SkSL source: for <see cref="YuvSampleStorage.SingleChannel" />, exactly what
+    /// <see cref="Build(bool)" /> returns.
+    /// </returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="storage" /> is not a known storage.</exception>
+    public static string Build(bool withAlpha, YuvSampleStorage storage) =>
+        ForStorage(Build(withAlpha), storage);
+
+    /// <summary>
+    /// Builds the shader source for a lookup-table variant, for planes stored the way the presenter's graphics
+    /// library can hold them.
+    /// </summary>
+    /// <param name="interpolation">How the lookup table is read between its nodes.</param>
+    /// <param name="withAlpha">True for the variant that also reads <see cref="AlphaChild" />.</param>
+    /// <param name="storage">How the plane samples are stored in the textures the shader reads.</param>
+    /// <returns>
+    /// The SkSL source: for <see cref="YuvSampleStorage.SingleChannel" />, exactly what
+    /// <see cref="Build(LutInterpolation, bool)" /> returns.
+    /// </returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="interpolation" /> is not a known mode, or <paramref name="storage" /> is not a known
+    /// storage.
+    /// </exception>
+    public static string Build(LutInterpolation interpolation, bool withAlpha, YuvSampleStorage storage) =>
+        ForStorage(Build(interpolation, withAlpha), storage);
+
     /// <summary>Whether a variant needs the atlas bound with a smoothing filter.</summary>
     /// <param name="interpolation">How the table is read between its nodes.</param>
     /// <returns>
@@ -292,4 +339,30 @@ uniform float alphaPremultiplied;
     /// </returns>
     public static bool NeedsFilteredAtlas(LutInterpolation interpolation) =>
         interpolation == LutInterpolation.Trilinear;
+
+    // Every plane read in the shader is one of the four spelled out here, so the two-byte source is the
+    // single-channel source with each read wrapped in the join. The atlas is not a plane and is left alone.
+    private static string ForStorage(string source, YuvSampleStorage storage)
+    {
+        switch (storage)
+        {
+            case YuvSampleStorage.SingleChannel:
+                return source;
+
+            case YuvSampleStorage.TwoByteChannels:
+                string joined = source;
+                foreach (string read in PlaneReads)
+                {
+                    joined = joined.Replace(read + ".r", "joinBytes(" + read + ")", StringComparison.Ordinal);
+                }
+
+                return JoinBytes + joined;
+
+            default:
+                throw new ArgumentOutOfRangeException(
+                    nameof(storage),
+                    storage,
+                    "A plane sample is stored in a single channel or in two byte channels.");
+        }
+    }
 }

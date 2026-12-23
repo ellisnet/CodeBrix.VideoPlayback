@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <PackageReference Include="SilverAssertions.ApacheLicenseForever" Version="1.0.335.145" />
+    <!--
+      The TEST project supplies GraphicsCore's native libraries for this machine; the LIBRARY never does,
+      because the application picks the platform packages for what it ships on. See MAINTAINER-README.txt.
+    -->
+    <PackageReference Include="CodeBrix.GraphicsCore.LinuxX64.ApacheLicenseForever" Version="1.0.355.1098" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\CodeBrix.VideoPlayback.GraphicsCore\CodeBrix.VideoPlayback.GraphicsCore.csproj" />
+  </ItemGroup>
+
+  <!--
+    The steady-state allocation helper is LINKED from the core test project for the same reason: one copy of
+    the reasoning about why an "allocates nothing" assertion has to be measured more than once. So are the
+    two hand-built grading tables, so that the effect tests in the core suite and the presenter tests here
+    grade with one definition of "invert" and one of "halve".
+  -->
+  <ItemGroup>
+    <Compile Include="..\CodeBrix.VideoPlayback.Tests\SteadyStateAllocation.cs" Link="SteadyStateAllocation.cs" />
+    <Compile Include="..\CodeBrix.VideoPlayback.Tests\TestLuts.cs" Link="TestLuts.cs" />
+    <Compile Include="..\CodeBrix.VideoPlayback.Tests\TestCubeFile.cs" Link="TestCubeFile.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\assets\*.cbv;..\assets\*.cbvmaster;..\assets\*.txt">
+      <Link>assets\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+</Project>

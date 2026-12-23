@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+
+    <!-- This is the one library in the sample with a public API, so its members carry XML documentation -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CodeBrix.VideoPlayback.MitLicenseForever" Version="1.0.357.4-temp" />
+    <PackageReference Include="CodeBrix.VideoPlayback.Skia.MitLicenseForever" Version="1.0.357.4-temp" />
+    <!--
+      Reads the ".cube" lookup tables for playback, registered once in SkiaVideoRuntime.Initialize(), and
+      brings CodeBrix.Imaging, whose table classes the Bake button uses.
+    -->
+    <PackageReference Include="CodeBrix.VideoPlayback.Authoring.MitLicenseForever" Version="1.0.357.4-temp" />
+  </ItemGroup>
+
+  <!--
+    The AV1 decoder and the Opus audio decoder, both registered once in SkiaVideoRuntime.Initialize().
+    Without the first, "av01" has no decoder and nothing plays; without the second, the Opus soundtrack
+    every file in the corpus carries has none either.
+
+    Both packages below are the published nuget.org versions.
+  -->
+  <ItemGroup>
+    <PackageReference Include="CodeBrix.VideoPlayback.Dav1d.BsdLicenseForever" Version="1.0.357.124" />
+    <PackageReference Include="CodeBrix.Audio.Opus.BsdLicenseForever" Version="1.0.340.1342" />
+  </ItemGroup>
+
+  <!--
+    The desktop audio natives (miniaudio). CodeBrix.VideoPlayback.Skia references only CodeBrix.Audio.Core, so
+    the application chooses its audio engine: CodeBrix.Audio on Windows/Linux/macOS (this sample), the Android
+    audio package on Android. Without it the sample plays its picture in silence.
+  -->
+  <ItemGroup>
+    <PackageReference Include="CodeBrix.Audio.MitLicenseForever" Version="1.0.340.1438" />
+  </ItemGroup>
+</Project>

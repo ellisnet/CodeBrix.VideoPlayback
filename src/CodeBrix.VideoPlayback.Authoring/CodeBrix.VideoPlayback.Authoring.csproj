@@ -91,7 +91,7 @@
   -->
   <ItemGroup>
     <PackageReference Include="CodeBrix.VideoProcessing.Core.MitLicenseForever" Version="1.0.356.196" />
-    <PackageReference Include="CodeBrix.VideoEncoding.Av1.BsdLicenseForever" Version="1.0.290.1202" />
+    <PackageReference Include="CodeBrix.VideoEncoding.Av1.BsdLicenseForever" Version="1.0.357.146" />
     <PackageReference Include="CodeBrix.Audio.FlacWriter.BsdLicenseForever" Version="1.0.284.304" />
     <PackageReference Include="CodeBrix.Audio.Vorbis.BsdLicenseForever" Version="1.0.356.254" />
     <PackageReference Include="CodeBrix.Audio.Opus.BsdLicenseForever" Version="1.0.340.1342" />
@@ -100,7 +100,7 @@
 
   <!--
     The core is referenced as a project here and packs as a package DEPENDENCY, not as a bundled assembly -
-    all three projects carry the same date-stamped version block, so one pack run stamps them with one
+    all four projects carry the same date-stamped version block, so one pack run stamps them with one
     version and this package depends on the core at exactly that number.
   -->
   <ItemGroup>

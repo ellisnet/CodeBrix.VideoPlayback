@@ -37,7 +37,7 @@
       * This is date-stamp versioning, not SemVer: minor encodes the year and
         major is pinned to 1, so major/minor do not signal API compatibility.
       * To re-baseline the minor number, change _VersionBaseYear below.
-      * All three projects in this repository carry the SAME block, so one pack
+      * All four packages in this repository carry the SAME block, so one pack
         run stamps them all with one version - and the dependency this package
         declares on the core is that same number.
   -->

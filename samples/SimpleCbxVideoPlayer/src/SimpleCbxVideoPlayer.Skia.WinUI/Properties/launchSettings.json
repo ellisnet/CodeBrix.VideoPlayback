@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "SimpleCbxVideoPlayer.Skia.WinUI (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "SimpleCbxVideoPlayer.Skia.WinUI (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

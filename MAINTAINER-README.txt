@@ -10,7 +10,7 @@ in this file is needed to use the package.
 
 PURPOSE AND SCOPE
 =================
-This repository produces THREE NuGet packages:
+This repository produces FOUR NuGet packages:
 
   CodeBrix.VideoPlayback.MitLicenseForever
       License:       MIT
@@ -23,6 +23,14 @@ This repository produces THREE NuGet packages:
       Dependencies:  CodeBrix.VideoPlayback.MitLicenseForever (same version),
                      CodeBrix.Audio.Core.MitLicenseForever (the core's pin) and
                      plain SkiaSharp, and nothing else
+
+  CodeBrix.VideoPlayback.GraphicsCore.MitLicenseForever
+      License:       MIT
+      Consumer doc:  src/CodeBrix.VideoPlayback.GraphicsCore/AGENT-README.txt
+      Dependencies:  CodeBrix.VideoPlayback.MitLicenseForever (same version),
+                     CodeBrix.Audio.Core.MitLicenseForever (the core's pin) and
+                     CodeBrix.GraphicsCore.ApacheLicenseForever, and nothing
+                     else - SkiaSharp least of all
 
   CodeBrix.VideoPlayback.Authoring.MitLicenseForever
       License:       MIT
@@ -45,7 +53,12 @@ the family's "no Skia outside the platform library" rule. It is a separate
 package precisely so that the rule holds everywhere else: an application that
 draws frames itself, or on a platform Skia does not reach, takes the core alone.
 
-The third WRITES what the first reads. It drives the ffmpeg installed on the
+The third is the second's TWIN on another drawing library: CodeBrix.GraphicsCore,
+which is Skia's Graphite renderer on WebGPU and has no connection to SkiaSharp.
+Same members, same behaviour, a class name and a context type apart. See THE
+GRAPHICSCORE PRESENTER below.
+
+The fourth WRITES what the first reads. It drives the ffmpeg installed on the
 authoring machine - composing the command lines itself (Internal/FFmpegVocabulary.cs)
 and running them through the REGISTERED engine's external-tools facet in
 CodeBrix.VideoProcessing.Core, the only video-processing package it references -
@@ -114,10 +127,11 @@ included - so Authoring still references no decoder package.
   with its own decoder skip it. No THIRD-PARTY-NOTICES entry: it is a CodeBrix
   package and carries its own notices.
 
-All THREE projects carry the SAME date-stamped version block, so one pack run
-stamps them with one version and the dependency the presenter and the authoring
+All FOUR projects carry the SAME date-stamped version block, so one pack run
+stamps them with one version and the dependency the presenters and the authoring
 library each declare on the core is that same number. THEY ARE PUBLISHED
-TOGETHER, as one event, at one version - core, .Skia and .Authoring.
+TOGETHER, as one event, at one version - core, .Skia, .GraphicsCore and
+.Authoring.
 
 Planned siblings, elsewhere:
 
@@ -138,7 +152,7 @@ HARD RULES FOR THIS REPOSITORY
    drawing library.
    The test project may reference the Opus package - and does, to prove the Opus
    path works once an application registers it - but the library must not.
-1a. THE PRESENTER REFERENCES THE CORE, CodeBrix.Audio.Core (AT THE CORE'S PIN)
+1a. THE SKIA PRESENTER REFERENCES THE CORE, CodeBrix.Audio.Core (AT THE CORE'S PIN)
    AND PLAIN SkiaSharp, AND NOTHING ELSE. It has no source that touches audio;
    the Audio.Core reference only keeps the pin explicit. Never the desktop
    CodeBrix.Audio package: that would hand the desktop natives to an Android
@@ -148,6 +162,17 @@ HARD RULES FOR THIS REPOSITORY
    suits the platforms it ships on, and a library that picks one for it breaks
    every other platform. The Skia test project and the sample DO reference
    SkiaSharp.NativeAssets.Linux, because they are things that run here.
+1e. THE GRAPHICSCORE PRESENTER REFERENCES THE CORE, CodeBrix.Audio.Core (AT THE
+   CORE'S PIN) AND CodeBrix.GraphicsCore, AND NOTHING ELSE. Never SkiaSharp,
+   never the .Skia project, and never a CodeBrix.GraphicsCore PLATFORM package
+   (the ones with the natives): the application picks those. Its test project
+   takes the Linux x64 one, because it runs here. The check is one grep and it
+   must come back empty:
+       grep -rln 'SkiaSharp' src/CodeBrix.VideoPlayback.GraphicsCore \
+           tests/CodeBrix.VideoPlayback.GraphicsCore.Tests \
+           --include=*.cs --include=*.csproj | grep -v GraphicsCore.csproj
+   (The .csproj names it twice, in its description and in the comment that says
+   never to add it.)
 1d. AND ONLY WHAT NEEDS SkiaSharp LIVES IN THE PRESENTER PACKAGE. A type that
    compiles without naming a Skia type belongs in the core, whatever it is for -
    see THE CORE / .Skia RE-SPLIT. The check is one grep and it must come back
@@ -274,10 +299,16 @@ Where no such context can be had they skip themselves and name the reason; the
 shader itself is still measured against the core converter on Skia's raster
 backend, which works everywhere.
 
+The GraphicsCore suite, tests/CodeBrix.VideoPlayback.GraphicsCore.Tests, mirrors
+it test for test and adds what only Graphite has: 10- and 12-bit video measured on
+the device, and the order in which recordings are submitted. It references
+CodeBrix.GraphicsCore.LinuxX64 for the natives. Its device tests need a WebGPU
+adapter, not a display, and skip themselves without one.
+
 THE "ALLOCATES NOTHING" TESTS ARE MEASURED MORE THAN ONCE, and there is a reason.
 Six tests assert that a warm loop allocates EXACTLY zero managed bytes - the frame
 pool, the frame object, the presenter mailbox, the colour converter, the whole
-decode path, and the Skia presenter's draw loop. The measurement is
+decode path, and each presenter's draw loop. The measurement is
 GC.GetAllocatedBytesForCurrentThread, which counts everything the THREAD did,
 including the runtime's own work - and TIERED COMPILATION charges the measuring
 thread a few kilobytes when it promotes the loop body, which a warm-up makes
@@ -293,7 +324,7 @@ test still fails. The assertion is exactly as strict as it was - zero, not
 "small" - and the pass count is fixed so that the tests which also assert a rent
 count or a frame count can state it.
 
-THE AUTHORING SUITE is a third test project,
+THE AUTHORING SUITE is a test project of its own,
 tests/CodeBrix.VideoPlayback.Authoring.Tests, and it is in three layers:
 
   * ARGUMENT TESTS, which assert the exact ffmpeg command text a request renders
@@ -349,11 +380,18 @@ src/CodeBrix.VideoPlayback.Skia/ landing at the package ROOT:
     dotnet pack src/CodeBrix.VideoPlayback.Skia/CodeBrix.VideoPlayback.Skia.csproj -c Release -o <folder>
     unzip -l <folder>/CodeBrix.VideoPlayback.Skia.MitLicenseForever.<version>.nupkg
 
-It must carry exactly two dependencies: CodeBrix.VideoPlayback.MitLicenseForever
-at the version being packed, and SkiaSharp. A SkiaSharp.NativeAssets.* entry
-appearing there is a defect - see hard rule 1a. The core must appear as a
+It must carry exactly three dependencies: CodeBrix.VideoPlayback.MitLicenseForever
+at the version being packed, CodeBrix.Audio.Core.MitLicenseForever and SkiaSharp.
+A SkiaSharp.NativeAssets.* entry appearing there is a defect - see hard rule 1a. The core must appear as a
 DEPENDENCY and not as a bundled assembly; there is one lib/net10.0 folder in each
 package and it holds one assembly.
+
+The GraphicsCore presenter packs the same way again, from
+src/CodeBrix.VideoPlayback.GraphicsCore/. Its three dependencies are
+CodeBrix.VideoPlayback.MitLicenseForever at the version being packed,
+CodeBrix.Audio.Core.MitLicenseForever and CodeBrix.GraphicsCore.ApacheLicenseForever.
+A SkiaSharp entry, or a CodeBrix.GraphicsCore platform package, is a defect - see
+hard rule 1e.
 
 The authoring library packs the same way, with its own AGENT-README from
 src/CodeBrix.VideoPlayback.Authoring/ landing at the package ROOT:
@@ -361,19 +399,18 @@ src/CodeBrix.VideoPlayback.Authoring/ landing at the package ROOT:
     dotnet pack src/CodeBrix.VideoPlayback.Authoring/CodeBrix.VideoPlayback.Authoring.csproj -c Release -o <folder>
     unzip -l <folder>/CodeBrix.VideoPlayback.Authoring.MitLicenseForever.<version>.nupkg
 
-It must carry exactly two dependencies: CodeBrix.VideoPlayback.MitLicenseForever
-at the version being packed, and CodeBrix.VideoProcessing.MitLicenseForever. A
-third entry is a defect - see hard rule 1b.
+Its dependencies are CodeBrix.VideoPlayback.MitLicenseForever at the version
+being packed and the packages hard rule 1b names. Anything else is a defect.
 
-Pack all three in ONE run so they agree on a version:
+Pack all four in ONE run so they agree on a version:
 
     dotnet pack CodeBrix.VideoPlayback.slnx -c Release -o <folder>
 
-PUBLISH ALL THREE TOGETHER. The presenter and the authoring library each declare
+PUBLISH ALL FOUR TOGETHER. The presenters and the authoring library each declare
 the core at the exact version they were packed beside, so publishing one without
 the others leaves a package on nuget.org whose dependency does not exist. The
-release event is: pack the solution once, verify the three dependency sets, push
-the three.
+release event is: pack the solution once, verify the four dependency sets, push
+the four.
 
 
 PROVENANCE / VENDORED SOURCES
@@ -914,6 +951,60 @@ P9. A REAL GRAPHICS CONTEXT IS ALSO AVAILABLE HERE, headlessly. Mesa's
     tests/CodeBrix.VideoPlayback.Skia.Tests/HeadlessGraphicsContext.cs reaches it
     through four P/Invokes to libEGL - nothing is installed. Where it cannot be
     had, the graphics tests skip themselves and say why.
+
+
+THE GRAPHICSCORE PRESENTER: THE SAME DESIGN ON GRAPHITE
+=======================================================
+CodeBrix.VideoPlayback.GraphicsCore is a deliberate copy of the .Skia package, not
+a shared layer under two bindings: the two libraries' types share names and
+nothing else, and an application on one must never receive the other. P1, P4, P5,
+P6 and P8 above hold for it too. FIX A DEFECT IN ONE, LOOK FOR IT IN THE
+OTHER. What is different, and why:
+
+G1. IT TAKES AN SKGraphiteContext AND MAKES ITS OWN RECORDER. Graphite work is
+    recorded, snapped, inserted and submitted. The presenter does all four for
+    each composition before Draw touches the application's canvas, so the
+    application's own recording, whenever it is inserted, comes after it.
+
+G2. TWO DEVICE SURFACES, USED IN TURN. An application may record a Draw and
+    submit it later. With one surface the next composition could overwrite the
+    picture before that recording ran. Alternating two costs one more surface and
+    needs no copy. It is also why Draw uses SKSurface.Draw and never Snapshot():
+    a Graphite snapshot COPIES the surface, and mixing the two on one surface
+    makes Skia print an "Intermingling" warning.
+
+G3. 10- AND 12-BIT PLANES GO UP AS Rg88. The samples are 16-bit little-endian
+    words, so a two-channel 8-bit texture holds them as they are, and the shader
+    joins the bytes (YuvSampleStorage.TwoByteChannels in the core). R16Unorm
+    cannot be relied on for a sampled texture, and a colour type the device has
+    no texture for is converted to 8 bits on the PROCESSOR first - slow, and the
+    extra bits are gone. Joining bytes is linear, so linear filtering of chroma
+    still gives the right number.
+
+G4. A CONTEXT OWNS THE CANVAS TOO. A Graphite canvas can only draw images of its
+    own context, so on the Cpu path WITH a context the composed picture is
+    uploaded once per composition and that is what Draw draws. With no context the
+    processor path is exactly the .Skia one: no copy, nothing allocated.
+
+G5. LAYERS MAY DRAW HOST-MEMORY IMAGES. Graphite does not upload them by itself;
+    a recorder needs an image provider. Internal/OverlayImageCache is that
+    provider, keeping the most recently drawn few uploaded.
+
+G6. READING BACK IS ASYNCHRONOUS UNDERNEATH. CaptureComposedFrame requests the
+    pixels, submits with Sync set and checks for completion, so it waits.
+
+MEASURED on Linux x64 with Intel UHD 770 graphics, release build: median
+milliseconds a frame including the device's own work, drawn to 1920x1080, without
+and with a lookup table.
+
+    source            .Skia (OpenGL)     .GraphicsCore (Graphite)
+    1080p  8-bit       3.2  /   3.9        2.4 /  3.6
+    1080p 10-bit      27.8  /  29.4        3.1 /  3.5
+    2160p  8-bit       5.9  /  11.2        6.5 / 12.5
+    2160p 10-bit     106    / 110          9.9 / 12.7
+
+The 10-bit rows are G3 at work: SkiaSharp's OpenGL renderer has no 16-bit
+single-channel texture here, so it converts every plane on the processor first.
 
 
 THE CORE / .Skia RE-SPLIT (2026-08-30)
@@ -1997,7 +2088,7 @@ NOTES
 - The .slnx lists AGENT-README.txt, CBV-FORMAT.txt, EXTRAS-README.txt,
   MAINTAINER-README.txt, README-INDEX.txt, README.md, LICENSE,
   THIRD-PARTY-NOTICES.txt, global.json, .gitignore and icon-codebrix-128.png
-  under Solution Items, all three libraries at the top level, all three test
+  under Solution Items, the four libraries at the top level, their test
   projects under Tests, the sample under Samples and the tools under Tools.
 - The presenter's own AGENT-README lives beside its project, not at the root,
   and is packed to the package ROOT with PackagePath="AGENT-README.txt". The

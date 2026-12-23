@@ -15,6 +15,7 @@
   <Folder Name="/Tests/">
     <Project Path="tests/CodeBrix.VideoPlayback.Tests/CodeBrix.VideoPlayback.Tests.csproj" />
     <Project Path="tests/CodeBrix.VideoPlayback.Skia.Tests/CodeBrix.VideoPlayback.Skia.Tests.csproj" />
+    <Project Path="tests/CodeBrix.VideoPlayback.GraphicsCore.Tests/CodeBrix.VideoPlayback.GraphicsCore.Tests.csproj" />
     <Project Path="tests/CodeBrix.VideoPlayback.Authoring.Tests/CodeBrix.VideoPlayback.Authoring.Tests.csproj" />
   </Folder>
   <Folder Name="/Samples/">
@@ -26,5 +27,6 @@
   </Folder>
   <Project Path="src/CodeBrix.VideoPlayback/CodeBrix.VideoPlayback.csproj" />
   <Project Path="src/CodeBrix.VideoPlayback.Skia/CodeBrix.VideoPlayback.Skia.csproj" />
+  <Project Path="src/CodeBrix.VideoPlayback.GraphicsCore/CodeBrix.VideoPlayback.GraphicsCore.csproj" />
   <Project Path="src/CodeBrix.VideoPlayback.Authoring/CodeBrix.VideoPlayback.Authoring.csproj" />
 </Solution>

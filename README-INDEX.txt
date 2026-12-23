@@ -29,6 +29,14 @@ AGENT-README FILES (consumer documentation, one per NuGet package)
       result into whatever canvas the application owns. Plain SkiaSharp only: no
       view package, no native asset, no windowing dependency.
 
+  src/CodeBrix.VideoPlayback.GraphicsCore/AGENT-README.txt
+      CodeBrix.VideoPlayback.GraphicsCore.MitLicenseForever - The same presenter
+      for applications that draw with CodeBrix.GraphicsCore (Skia's Graphite
+      renderer on WebGPU), with no SkiaSharp dependency at all. Built around
+      GraphicsCoreVideoPresenter, whose members match SkiaVideoPresenter's; it
+      takes the application's SKGraphiteContext, and uploads 10- and 12-bit
+      video at full precision.
+
   src/CodeBrix.VideoPlayback.Authoring/AGENT-README.txt
       CodeBrix.VideoPlayback.Authoring.MitLicenseForever - WRITES the files the
       playback library reads. One call, CbvAuthor.Write, turns a source video
@@ -47,10 +55,10 @@ MAINTAINER AND EXTRAS
 ---------------------
   MAINTAINER-README.txt
       Building, testing, packaging, versioning and provenance notes for
-      maintainers of ALL THREE packages, plus the design notes: the buffer-pool
+      maintainers of ALL FOUR packages, plus the design notes: the buffer-pool
       contract, frame reference counting and fences, session threading, the
       clock, seeking, audio trimming and pre-roll, HTTP behaviour, the
-      presenter's two render paths and its shader, and the benchmark numbers.
+      presenters' two render paths and their shader, and the benchmark numbers.
   EXTRAS-README.txt
       The headless tools (cbvinfo, cbvdecode, cbvmux, lutbake), the sample-video
       corpus generator that drives the authoring library, the consumer-shape
@@ -92,8 +100,10 @@ ALSO WORTH READING, IN PLACE
       Per-file source URL, author, licence, retrieval date, SHA-256 and
       validation result for the lookup-table corpus.
   samples/SimpleCbxVideoPlayer/README.md
-      The eight-head application sample: the two solutions, running each head,
-      the render-path drop-down, the LUT panel and the smoke verification.
+      The application sample, one player on each presenter
+      (SimpleCbxVideoPlayer.Skia and SimpleCbxVideoPlayer.GraphicsCore) for
+      running side by side: the two solutions, running each head, the render-path
+      choice, the LUT panel, the statistics line and the smoke verification.
   samples/VideoAuthoringAndroidProof/README.md
       The Android device proof: authoring all three modes, the MP4 export and
       headless playback on a phone, how to build, install and pull the results;

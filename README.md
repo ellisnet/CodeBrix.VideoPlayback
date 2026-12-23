@@ -4,9 +4,11 @@ Royalty-free video playback for .NET, with no native binaries, no drawing depend
 dependency. It reads **WebM and Matroska** files carrying AV1 video with Opus or Vorbis audio and any number of
 text caption tracks, and reads and writes **`.cbv`** - a bespoke container laid out so that the whole index and
 every caption cue sit in front of the media data, which is what makes a shipped-with-the-app clip start
-instantly and a seek cost one read. CodeBrix.VideoPlayback is provided as three .NET 10 libraries and their
+instantly and a seek cost one read. CodeBrix.VideoPlayback is provided as four .NET 10 libraries and their
 associated NuGet packages: `CodeBrix.VideoPlayback.MitLicenseForever` (playback),
-`CodeBrix.VideoPlayback.Skia.MitLicenseForever` (a presenter that draws the frames) and
+`CodeBrix.VideoPlayback.Skia.MitLicenseForever` (a presenter that draws the frames with SkiaSharp),
+`CodeBrix.VideoPlayback.GraphicsCore.MitLicenseForever` (the same presenter for CodeBrix.GraphicsCore, with no
+SkiaSharp anywhere) and
 `CodeBrix.VideoPlayback.Authoring.MitLicenseForever` (a library that writes the files the
 first one reads).
 
@@ -19,15 +21,18 @@ Please update your C#/.NET code and projects to the latest LTS version of Micros
 ```
 dotnet add package CodeBrix.VideoPlayback.MitLicenseForever
 dotnet add package CodeBrix.VideoPlayback.Skia.MitLicenseForever
+dotnet add package CodeBrix.VideoPlayback.GraphicsCore.MitLicenseForever
 dotnet add package CodeBrix.VideoPlayback.Authoring.MitLicenseForever
 ```
 
 **Which one do I reference?** An application that PLAYS video takes `CodeBrix.VideoPlayback.MitLicenseForever`,
-and adds `CodeBrix.VideoPlayback.Skia.MitLicenseForever` when it would rather have frames drawn for it than
-draw them itself. Code that WRITES video takes
+and adds a presenter package when it would rather have frames drawn for it than draw them itself:
+`CodeBrix.VideoPlayback.Skia.MitLicenseForever` when it draws with SkiaSharp, or
+`CodeBrix.VideoPlayback.GraphicsCore.MitLicenseForever` when it draws with CodeBrix.GraphicsCore. The two have
+the same members and one application can use both. Code that WRITES video takes
 `CodeBrix.VideoPlayback.Authoring.MitLicenseForever`: its file-fed entry points drive the FFmpeg installed on
 the machine, and its live writer records frames and sound an application hands it with nothing installed and
-nothing registered. The three are published together at one version.
+nothing registered. The four are published together at one version.
 
 Note that the NuGet package IDs and the namespaces are different - there is no package named plain
 `CodeBrix.VideoPlayback`:
@@ -36,6 +41,8 @@ Note that the NuGet package IDs and the namespaces are different - there is no p
   `CodeBrix.VideoPlayback` - i.e. `using CodeBrix.VideoPlayback;`
 * NuGet package ID `CodeBrix.VideoPlayback.Skia.MitLicenseForever` - assembly and primary namespace
   `CodeBrix.VideoPlayback.Skia`
+* NuGet package ID `CodeBrix.VideoPlayback.GraphicsCore.MitLicenseForever` - assembly and primary namespace
+  `CodeBrix.VideoPlayback.GraphicsCore`
 * NuGet package ID `CodeBrix.VideoPlayback.Authoring.MitLicenseForever` - assembly and primary namespace
   `CodeBrix.VideoPlayback.Authoring`
 
@@ -53,6 +60,10 @@ Each package pulls in what it needs automatically; no version pinning is needed 
   `SkiaSharp.NativeAssets` package for each platform it ships on, and so chooses its own native binary. It
   does not bring an audio engine either - the application adds the audio package for its platform, exactly
   as with the playback package alone.
+* `CodeBrix.VideoPlayback.GraphicsCore.MitLicenseForever` pulls in the playback package and
+  `CodeBrix.GraphicsCore.ApacheLicenseForever`, and never SkiaSharp. The application adds the
+  CodeBrix.GraphicsCore platform package for each platform it ships on, such as
+  `CodeBrix.GraphicsCore.LinuxX64.ApacheLicenseForever`, and the audio package, as above.
 * `CodeBrix.VideoPlayback.Authoring.MitLicenseForever` pulls in the playback package,
   `CodeBrix.VideoProcessing.Core.MitLicenseForever` - the engine-neutral contract it works through - and the
   AV1, FLAC, Vorbis and Opus encoder packages its in-process passes write with. It does not bring a
@@ -113,6 +124,15 @@ Add, as your application needs them:
 * Transparent video on both paths: premultiplied colour with real opacity, drawn over whatever is behind it
 * Composition statistics and frame counters
 * Plain SkiaSharp only: no view package, no native asset, no windowing toolkit
+
+## CodeBrix.VideoPlayback.GraphicsCore supports:
+
+* Everything in the list above, through one class with the same members, `GraphicsCoreVideoPresenter`, drawing
+  into `CodeBrix.GraphicsCore.Skia` canvases
+* A graphics-device path on Skia's Graphite renderer and WebGPU: the presenter needs only the application's
+  `SKGraphiteContext`
+* 10- and 12-bit video at full precision on the graphics device, with no conversion on the processor
+* Windows, macOS and Linux, with no SkiaSharp dependency
 
 ## CodeBrix.VideoPlayback.Authoring supports:
 
@@ -220,6 +240,15 @@ void Paint(SKCanvas canvas, SKRect bounds)
 }
 ```
 
+The same with CodeBrix.GraphicsCore, where `SKCanvas` is `CodeBrix.GraphicsCore.Skia.SKCanvas` - only the
+class and the kind of graphics context change:
+
+```csharp
+using CodeBrix.VideoPlayback.GraphicsCore;
+
+GraphicsCoreVideoPresenter presenter = new GraphicsCoreVideoPresenter(graphiteContext);
+```
+
 ### Author a `.cbv`
 
 ```csharp
@@ -313,6 +342,8 @@ written for AI coding agents - point your agent at the file inside the package i
   presenter mailbox, the converter, the containers, ten worked examples, performance notes and the pitfalls.
 * `CodeBrix.VideoPlayback.Skia.MitLicenseForever` - the presenter's guide: the two render paths, the
   composition surface, the effect chain, and ten more worked examples.
+* `CodeBrix.VideoPlayback.GraphicsCore.MitLicenseForever` - the same guide for the CodeBrix.GraphicsCore
+  presenter: supplying a Graphite context, the draw loop, and what differs from the SkiaSharp one.
 * `CodeBrix.VideoPlayback.Authoring.MitLicenseForever` - the authoring library's guide: the two flavours,
   every encoder setting, the device-class table, the colour-grade hook, the two things a WebM-profile
   file cannot carry, and the live writer - its real-time report and its crash recovery.
@@ -333,15 +364,18 @@ all of them.
 Additional sample code and usage examples are available in the `CodeBrix.VideoPlayback.Tests` project:
 https://github.com/ellisnet/CodeBrix.VideoPlayback/tree/main/tests/CodeBrix.VideoPlayback.Tests
 
-The presenter and the authoring library have suites of their own beside it,
-`CodeBrix.VideoPlayback.Skia.Tests` and `CodeBrix.VideoPlayback.Authoring.Tests`.
+The presenters and the authoring library have suites of their own beside it, `CodeBrix.VideoPlayback.Skia.Tests`,
+`CodeBrix.VideoPlayback.GraphicsCore.Tests` and `CodeBrix.VideoPlayback.Authoring.Tests`.
+
+One video player built twice, once on each presenter, so that the two can be run side by side and compared, is in
+[samples/SimpleCbxVideoPlayer](https://github.com/ellisnet/CodeBrix.VideoPlayback/tree/main/samples/SimpleCbxVideoPlayer).
 
 An Android device proof that authors all three modes, exports them to MP4 and plays them back on a phone, with no ffmpeg, is in
 [samples/VideoAuthoringAndroidProof](https://github.com/ellisnet/CodeBrix.VideoPlayback/tree/main/samples/VideoAuthoringAndroidProof).
 
 ## License
 
-CodeBrix.VideoPlayback is licensed under the MIT License, all three packages - see the
+CodeBrix.VideoPlayback is licensed under the MIT License, all four packages - see the
 [LICENSE](https://github.com/ellisnet/CodeBrix.VideoPlayback/blob/main/LICENSE) file.
 
 For licensing and provenance information about the open source code included in

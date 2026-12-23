@@ -23,7 +23,7 @@
     <PackageReference Include="CodeBrix.VideoProcessing.Android.MitLicenseForever" Version="1.0.356.196" />
     <PackageReference Include="CodeBrix.VideoProcessing.Core.MitLicenseForever" Version="1.0.356.196" />
     <!-- The AV1 decoder the export and the playback steps decode with (its Android natives ride in the package). -->
-    <PackageReference Include="CodeBrix.VideoPlayback.Dav1d.BsdLicenseForever" Version="1.0.271.1206" />
+    <PackageReference Include="CodeBrix.VideoPlayback.Dav1d.BsdLicenseForever" Version="1.0.357.124" />
     <!-- Opus: the Mode1 file's sound, decoded by the export. -->
     <PackageReference Include="CodeBrix.Audio.Opus.BsdLicenseForever" Version="1.0.340.1342" />
     <!-- The same CodeBrix.Audio.Core pin as the playback core. -->

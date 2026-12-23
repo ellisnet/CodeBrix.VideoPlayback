@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    All of the player except its playback library, shared by the three heads. A head is a two-file executable that
+    names its platform and calls PlayerApp.Run; it also brings the CodeBrix.GraphicsCore platform packages, whose
+    native libraries the program needs on that operating system.
+  -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>SimpleCbxVideoPlayer.GraphicsCore</RootNamespace>
+  </PropertyGroup>
+
+  <!-- SDL (CodeBrix.Sdl3), which opens the window, arrives with CodeBrix.GraphicsCore as its dependency. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\libs\SimpleCbxVideoPlayer.GraphicsCore.Video\SimpleCbxVideoPlayer.GraphicsCore.Video.csproj" />
+  </ItemGroup>
+
+  <!--
+    The font. The package has no managed API and a plain .NET application does not get its font files in its
+    output, so the files this player uses are copied from the restored package to Fonts/ in the output.
+  -->
+  <ItemGroup>
+    <PackageReference Include="CodeBrix.Platform.Fonts.Roboto.OflLicenseForever" Version="1.0.248.1219" GeneratePathProperty="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(PkgCodeBrix_Platform_Fonts_Roboto_OflLicenseForever)/lib/net10.0/CodeBrix.Platform.Fonts.Roboto/Fonts/Roboto-Regular.ttf"
+          Link="Fonts/Roboto-Regular.ttf" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(PkgCodeBrix_Platform_Fonts_Roboto_OflLicenseForever)/lib/net10.0/CodeBrix.Platform.Fonts.Roboto/Fonts/Roboto-SemiBold.ttf"
+          Link="Fonts/Roboto-SemiBold.ttf" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(PkgCodeBrix_Platform_Fonts_Roboto_OflLicenseForever)/OFL.txt"
+          Link="Fonts/OFL.txt" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+</Project>

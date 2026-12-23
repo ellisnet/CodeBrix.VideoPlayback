@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using CodeBrix.Audio.Codecs;
 using CodeBrix.Audio.Engine.Interfaces;
 using CodeBrix.Audio.Wave;
 using CodeBrix.VideoPlayback.Containers;
@@ -144,7 +145,9 @@ public class MasterFixtureTests
         string path = TestAssets.Path("av1-alpha-flac.cbvmaster");
         using CbvReader reader = new CbvReader(new FileMediaSource(path));
         MediaTrackInfo audio = reader.Tracks[2];
-        IPacketSoundDecoder decoder = SharedAudioOutput.CreatePacketDecoder(audio.CodecId, audio.CodecPrivate, null);
+        // Asked of the factory itself: SharedAudioOutput.CreatePacketDecoder would start the shared output and open
+        // the sound device, which this test does not need and which makes AudioDecoderProbeTests skip.
+        IPacketSoundDecoder decoder = new FlacPacketCodecFactory().CreateDecoder(audio.CodecId, audio.CodecPrivate, null);
         float[] output = new float[decoder.MaxSamplesPerPacket];
         long samples = 0;
 

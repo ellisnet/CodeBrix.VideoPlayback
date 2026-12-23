@@ -1,20 +1,25 @@
 # SimpleCbxVideoPlayer
 
-An eight-head application that plays the sample videos in this repository - AV1 video with Opus sound, in
-Matroska, WebM and the bespoke `.cbv` container - and grades the picture with a chain of `.cube` colour
-lookup tables while it plays.
+One video player, built twice, so that the two can be run side by side and compared. Both play the sample
+videos in this repository - AV1 video with Opus or Vorbis sound, in Matroska, WebM and the bespoke `.cbv`
+container - and grade the picture with a chain of `.cube` colour lookup tables while it plays.
 
-The eight heads come in two families that share no user-interface code at all: **six CodeBrix.Platform
-heads** (Linux X11, Wayland and frame buffer; macOS; Windows Win32-Skia and WPF-Skia) and **two native
-Windows heads** (WinUI 3 and WPF). Both families drive the same playback library through the same seam, and
-that is the point the sample is making.
+| | **SimpleCbxVideoPlayer.Skia** | **SimpleCbxVideoPlayer.GraphicsCore** |
+|---|---|---|
+| Presenter | `CodeBrix.VideoPlayback.Skia` (`SkiaVideoPresenter`) | `CodeBrix.VideoPlayback.GraphicsCore` (`GraphicsCoreVideoPresenter`) |
+| Drawing library | SkiaSharp | CodeBrix.GraphicsCore: Skia's Graphite renderer on WebGPU. No SkiaSharp |
+| Graphics API | OpenGL (ANGLE on WinUI) | Vulkan on Linux, Metal on macOS, Direct3D 12 on Windows |
+| Heads | six CodeBrix.Platform heads, plus native WinUI 3 and WPF | Linux, macOS, Windows |
+| Window and controls | XAML | an SDL window whose controls the player draws itself |
+
+The layout, the choices, the rules of the lookup-table panel, the statistics line and the smoke mode are the
+same in both.
 
 It exists to show three things working together in a real application, rather than in a console program:
 
 1. **CodeBrix.VideoPlayback** demultiplexing a file and pacing decoded frames to a clock.
-2. **CodeBrix.VideoPlayback.Skia** composing those frames - on the graphics device through one shader, or
-   on the processor through the core's vector converter - and blitting the result into whatever canvas the
-   application owns, whether that canvas belongs to a CodeBrix.Platform page, a WinUI page or a WPF window.
+2. **A presenter** composing those frames - on the graphics device through one shader, or on the processor
+   through the core's vector converter - and blitting the result into a canvas the application owns.
 3. **CodeBrix.VideoPlayback.Dav1d** and **CodeBrix.Audio.Opus**, registered once at start-up, supplying the
    two decoders that nothing in this family discovers by reflection.
 
@@ -29,7 +34,7 @@ it from inside a clone of this repository, or its drop-downs will be empty and i
 There are two solutions, and which one you want depends on the machine:
 
 ```
-dotnet build SimpleCbxVideoPlayer.slnx -c Release            the six CodeBrix.Platform heads, anywhere
+dotnet build SimpleCbxVideoPlayer.slnx -c Release            both players, anywhere
 dotnet build SimpleCbxVideoPlayer.Windows.slnx -c Release    those PLUS the WinUI and WPF heads, on Windows
 ```
 
@@ -38,26 +43,60 @@ Windows-host-only build tooling, and because that head declares no `Any CPU` pla
 solution restricts itself to `x86`, `x64` and `ARM64` so Visual Studio does not offer a platform it cannot
 map. Build it with `-p:Platform=x64` on the command line.
 
+**The Skia player needs the `temp-packages` folder, for now.** It is built on CodeBrix.Platform packages
+compiled against SkiaSharp 4.159.0, which are temporary and not on nuget.org. The `nuget.config` beside this
+file restores them from `temp-packages/`; git ignores package files, so copy that folder to each machine the
+sample is built on. The GraphicsCore player does not use it, but the solution's restore does.
+
 Then run the head for the machine you are on:
 
 | Head | Command |
 |---|---|
-| Linux X11 | `dotnet run --project src/CodeBrixPlatform/SimpleCbxVideoPlayer.LinuxX11 -c Release` |
-| Linux Wayland | `dotnet run --project src/CodeBrixPlatform/SimpleCbxVideoPlayer.LinuxWayland -c Release` |
-| Linux frame buffer | `dotnet run --project src/CodeBrixPlatform/SimpleCbxVideoPlayer.LinuxFrameBuffer -c Release` (from a text console, not from inside a desktop session) |
-| macOS | `dotnet run --project src/CodeBrixPlatform/SimpleCbxVideoPlayer.MacOS -c Release` |
-| Windows, Win32-Skia | `dotnet run --project src/CodeBrixPlatform/SimpleCbxVideoPlayer.Win32Skia -c Release` |
-| Windows, WPF-Skia | `dotnet run --project src/CodeBrixPlatform/SimpleCbxVideoPlayer.WinWpfSkia -c Release` |
-| Windows, native WPF | `dotnet run --project src/SimpleCbxVideoPlayer.Wpf -c Release` |
-| Windows, native WinUI 3 | `dotnet run --project src/SimpleCbxVideoPlayer.WinUI -c Release -p:Platform=x64` |
+| Linux X11 | `dotnet run --project src/CodeBrixPlatform/SimpleCbxVideoPlayer.Skia.LinuxX11 -c Release` |
+| Linux Wayland | `dotnet run --project src/CodeBrixPlatform/SimpleCbxVideoPlayer.Skia.LinuxWayland -c Release` |
+| Linux frame buffer | `dotnet run --project src/CodeBrixPlatform/SimpleCbxVideoPlayer.Skia.LinuxFrameBuffer -c Release` (from a text console, not from inside a desktop session) |
+| macOS | `dotnet run --project src/CodeBrixPlatform/SimpleCbxVideoPlayer.Skia.MacOS -c Release` |
+| Windows, Win32-Skia | `dotnet run --project src/CodeBrixPlatform/SimpleCbxVideoPlayer.Skia.Win32Skia -c Release` |
+| Windows, WPF-Skia | `dotnet run --project src/CodeBrixPlatform/SimpleCbxVideoPlayer.Skia.WinWpfSkia -c Release` |
+| Windows, native WPF | `dotnet run --project src/SimpleCbxVideoPlayer.Skia.Wpf -c Release` |
+| Windows, native WinUI 3 | `dotnet run --project src/SimpleCbxVideoPlayer.Skia.WinUI -c Release -p:Platform=x64` |
 
-Of the CodeBrix.Platform heads, only the X11 one has been run and verified on the machine this sample was
-written on; the other five are built by the same solution build and share every line of their code with it.
-Both native Windows heads have been run and verified, on the graphics path and the processor path, with a
-graded chain and a bake round trip.
+and for the GraphicsCore player:
 
-A note on the solution build: the two video libraries are consumed as published packages, so a `.slnx`
-build needs nothing outside this folder.
+| Head | Command |
+|---|---|
+| Linux, X11 or Wayland | `dotnet run --project src/GraphicsCore/SimpleCbxVideoPlayer.GraphicsCore.Linux -c Release` |
+| macOS | `dotnet run --project src/GraphicsCore/SimpleCbxVideoPlayer.GraphicsCore.MacOS -c Release` |
+| Windows | `dotnet run --project src/GraphicsCore/SimpleCbxVideoPlayer.GraphicsCore.Windows -c Release` |
+
+---
+
+## Comparing the two players
+
+Start both, choose the same video and the same tables in each, and press Play. Build both in Release first: a
+Debug build measures the debugger's code. The line under each picture reads, for example:
+
+```
+30.0 frames/s · 1 dropped · 1.65 ms per frame
+```
+
+- **frames/s** - frames shown over the last second. It should match the video's own rate.
+- **dropped** - frames decoded and never shown, since Play. One or two while playback starts is normal.
+- **ms per frame** - what the drawing THREAD spent composing a new frame and drawing it, averaged over the
+  last second. The graphics device goes on working after that, and its own time is not in the number. A
+  player whose device cannot keep up shows it in the other two.
+
+The first second after Play includes compiling code and shaders, so let the numbers settle.
+
+The pictures themselves can be compared without looking: a smoke run (below) writes one frame of a video to a
+PNG, and `--compare` in the other player measures its own frame against it.
+
+```
+SimpleCbxVideoPlayer.Skia.LinuxX11 --smoke MKV/landscape_hd.mkv --lut sepia_33.cube@40 \
+    --snapshot /tmp/skia.png --no-audio --exit
+SimpleCbxVideoPlayer.GraphicsCore.Linux --smoke MKV/landscape_hd.mkv --lut sepia_33.cube@40 \
+    --snapshot /tmp/graphicscore.png --compare /tmp/skia.png --no-audio --exit
+```
 
 ---
 
@@ -65,12 +104,12 @@ build needs nothing outside this folder.
 
 **The video drop-down** lists every playable file found under `tests/assets/authoring`. The rule is a rule,
 not a list: every sub-folder is read except `MP4/`, and every `.mkv`, `.webm` and `.cbv` file in it is
-offered. So `MKV/`, `WebM/`, `CodeBrix-Mode1/` and `CodeBrix-Mode2/` appear today - twenty-four files -
+offered. So `MKV/`, `WebM/`, `CodeBrix-Mode1/` and `CodeBrix-Mode2/` appear,
 `MP4/` never does, because nothing in this family reads an ISOBMFF file, and a folder added later will appear
 without a line of code changing. The `CodeBrix-Mode2/` files are the bespoke `.cbv` container carrying Vorbis
 audio, so they play with no Opus package anywhere in this sample.
 
-**The render-path drop-down** sets `SkiaVideoPresenter.RenderPath`:
+**The render-path drop-down** sets the presenter's `RenderPath`:
 
 | Choice | What it does |
 |---|---|
@@ -152,7 +191,7 @@ That is what makes the smoke round trip below - bake a chain, feed the file back
 the frames - a real test rather than a tautology.
 
 **You choose where it goes.** Pressing Bake opens your platform's own save dialog - `SaveFileDialog` on WPF,
-the file picker on WinUI and on the CodeBrix.Platform heads - with a stamped name suggested
+the file picker on WinUI and on the CodeBrix.Platform heads, SDL's save dialog in the GraphicsCore player - with a stamped name suggested
 (`chain-20260829-141530.cube`) and no folder proposed. Cancel and nothing is written and nothing is said;
 deciding not to save is not a failure. Nothing is ever written to a location the application picked on its
 own. Once written, the full path appears under the button. The `TITLE` line names the chain, for example
@@ -164,11 +203,11 @@ it is disabled while the picture is running and on the processor path, like ever
 #### Baking needs no video at all
 
 Worth saying plainly, because it shapes what you can build on these packages: composing a chain and writing
-a `.cube` file is **`CodeBrix.VideoPlayback` on its own**. No `.Skia`, no presenter, no decoder, no window.
-An application that only lets a person tick some tables and save the result is this much:
+a `.cube` file is **`CodeBrix.Imaging` on its own**. No player, no presenter, no decoder, no window. An
+application that only lets a person tick some tables and save the result is this much:
 
 ```csharp
-using CodeBrix.VideoPlayback.Color.Luts;
+using CodeBrix.Imaging.ViewTransforms.Luts;
 
 List<LutLayer> chain =
 [
@@ -180,18 +219,22 @@ Lut3D resultant = LutComposer.Compose(chain);
 CubeLutFile.Write(resultant, chosenPath, "warm@40 + cool@65");
 ```
 
-`LutLayer`, `LutComposer`, `Lut3D`, `CubeLut` and `CubeLutFile` all live in
-`CodeBrix.VideoPlayback.Color.Luts`, in the core package, whose only dependency is `CodeBrix.Audio`. This
-sample's own bake is those four lines - it pins the output size to the presenter's so the file and the
-picture keep agreeing, and that constant is the only reason its bake mentions Skia at all. An application
-already holding `IVideoFrameEffect`s rather than file paths can reach the same arithmetic from the Skia side
-with `EffectComposer.Compose(effects)`, which also needs no presenter.
+This sample's own bake is those four lines - it pins the output size to the presenter's so the file and the
+picture keep agreeing, and that constant is the only reason its bake mentions a presenter at all.
+
+**Playing** a `.cube` file takes one more line, once, at start-up. The playback library reads no table files
+of its own; `CodeBrix.VideoPlayback.Authoring` supplies the reader, and each player's video
+library registers it with `CodeBrixVideoPlaybackAuthoring.RegisterColorGrading()`. It is the same code the bake uses.
 
 ---
 
 ## What supplies the graphics context
 
-Every head does the same thing and reaches for a different pair of controls to do it. It builds a GPU canvas
+**In the GraphicsCore player**, `Hosting/GraphicsWindow.cs` makes one WebGPU device, one Graphite context on it
+and a surface for its window, and hands the context to the presenter. The window is drawn on that same device,
+whichever render path is chosen.
+
+**In the Skia player**, every head does the same thing and reaches for a different pair of controls to do it. It builds a GPU canvas
 and a processor canvas, waits until the GPU one has had its chance to start, then paints whichever one it
 settled on and collapses the other. When the GPU canvas started, its `GRContext` is handed to the presenter
 and the lookup tables become real; when it did not, the head tells the player it has no context, and the
@@ -221,16 +264,22 @@ processor canvas, which is exactly what the "GPU only (no fallback)" choice exis
 ## How the projects are arranged
 
 ```
-src/libs/SimpleCbxVideoPlayer.SkiaVideo/   the ONLY project that names the video packages
-src/CodeBrixPlatform/…Core/                view models; sees SkiaVideo's types and nothing else
-src/CodeBrixPlatform/…UI/                  App.xaml and the page, shared by the six CodeBrix.Platform heads
-src/CodeBrixPlatform/…<Head>/              one project per platform
-src/SimpleCbxVideoPlayer.WinUI/            the native WinUI 3 head: its own view models, page and App
-src/SimpleCbxVideoPlayer.Wpf/              the native WPF head: its own view models, window and App
-tests/libs/…SkiaVideo.Tests/               device-less tests for everything above the presenter
+src/libs/…Skia.Video/                  the ONLY Skia-player project that names the video packages
+src/CodeBrixPlatform/…Skia.Core/       view models; sees Skia.Video's types and nothing else
+src/CodeBrixPlatform/…Skia.UI/         App.xaml and the page, shared by the six CodeBrix.Platform heads
+src/CodeBrixPlatform/…Skia.<Head>/     one project per platform
+src/SimpleCbxVideoPlayer.Skia.WinUI/   the native WinUI 3 head: its own view models, page and App
+src/SimpleCbxVideoPlayer.Skia.Wpf/     the native WPF head: its own view models, window and App
+
+src/libs/…GraphicsCore.Video/          the same seam as Skia.Video, on the other presenter
+src/GraphicsCore/…GraphicsCore.Core/   the whole player: window, draw loop, view and model
+src/GraphicsCore/…GraphicsCore.<Head>/ one project per platform: a Main and the native packages
+
+tests/                                 tests for both video libraries, and for the GraphicsCore player's view
 ```
 
-`SimpleCbxVideoPlayer.SkiaVideo` is the seam, on purpose: the application talks to a
+`SimpleCbxVideoPlayer.Skia.Video` is the seam, on purpose, and `SimpleCbxVideoPlayer.GraphicsCore.Video` is its twin:
+the application talks to a
 `VideoPlaybackController` (open, play, pause, stop, seek, "draw into this canvas", "here is a graphics
 context", "apply this chain of tables") and never names a type from CodeBrix.VideoPlayback,
 CodeBrix.VideoPlayback.Skia, CodeBrix.VideoPlayback.Dav1d or CodeBrix.Audio.Opus. The two native heads are
@@ -239,7 +288,7 @@ a video type anywhere.
 
 ### Why the native heads carry their own view models
 
-Each of the three families holds its own copy of `MainViewModel`, `LutListItem`, `RenderPathChoice` and
+Each of the three XAML families holds its own copy of `MainViewModel`, `LutListItem`, `RenderPathChoice` and
 `VideoListItem`, rather than sharing one file three ways. They differ in two lines and no more:
 
 - **Which `Visibility` they mean.** The CodeBrix.Platform and WinUI copies use
@@ -247,7 +296,7 @@ Each of the three families holds its own copy of `MainViewModel`, `LutListItem`,
 - **`[Microsoft.UI.Xaml.Data.Bindable]`.** WinUI wants it, WPF has no such attribute, so the WPF copy
   drops it.
 
-Everything else - all eight hundred lines of transport, corpus, chain and smoke-run logic - is the same
+Everything else - the transport, corpus, chain and smoke-run logic - is the same
 text in all three. Copies were chosen over a shared file with `#if` guards because this is a sample, and a
 sample that has to be mentally un-preprocessed before it can be read is a worse sample. Each head reads
 straight through.
@@ -259,12 +308,15 @@ canvas it settled on, so each head names its own (`SkiaGLCanvasElement`, `SKSwap
 
 ## Package references
 
-Every CodeBrix package this sample consumes is the published nuget.org version, including
-`CodeBrix.VideoPlayback.MitLicenseForever`, `CodeBrix.VideoPlayback.Skia.MitLicenseForever` and
-`CodeBrix.VideoPlayback.Dav1d.BsdLicenseForever`. No extra restore source and no
-`nuget.config` are needed, and nothing outside this folder is built.
+The Skia player consumes every CodeBrix library as a package: published ones from nuget.org, and the
+temporary ones described above from `temp-packages/`. No SkiaSharp but 4.159.0 is referenced anywhere.
 
-Each family adds exactly one more package for its own MVVM toolkit, and the native heads add SkiaSharp's
+The GraphicsCore player references this repository's own `CodeBrix.VideoPlayback`,
+`CodeBrix.VideoPlayback.GraphicsCore` and `CodeBrix.VideoPlayback.Authoring` projects, and takes the rest from
+nuget.org: the CodeBrix.GraphicsCore platform packages for its head, the Dav1d and Opus decoders, the desktop
+audio engine, and the Roboto font it draws its text with.
+
+In the Skia player, each family adds exactly one more package for its own MVVM toolkit, and the native heads add SkiaSharp's
 views for their platform:
 
 | Family | Toolkit | Canvases |
@@ -290,18 +342,24 @@ still paints through the real head and the real canvas, but it chooses a file, p
 frame to a PNG, prints what it saw and leaves with an exit code:
 
 ```
-SimpleCbxVideoPlayer.LinuxX11 --smoke MKV/landscape_hd.mkv --snapshot /tmp/frame.png --exit
-SimpleCbxVideoPlayer.LinuxX11 --smoke MKV/landscape_hd.mkv --lut sepia_33.cube@40 --lut cool_33.cube@40 \
+SimpleCbxVideoPlayer.Skia.LinuxX11 --smoke MKV/landscape_hd.mkv --snapshot /tmp/frame.png --exit
+SimpleCbxVideoPlayer.Skia.LinuxX11 --smoke MKV/landscape_hd.mkv --lut sepia_33.cube@40 --lut cool_33.cube@40 \
     --snapshot /tmp/graded.png --exit
 ```
 
-The two together verify a bake without anyone looking at it: the first run grades a frame and writes the
+The GraphicsCore player takes the same switches and prints the same lines:
+
+```
+SimpleCbxVideoPlayer.GraphicsCore.Linux --smoke MKV/landscape_hd.mkv --snapshot /tmp/frame.png --exit
+```
+
+Two runs verify a bake without anyone looking at it: the first run grades a frame and writes the
 chain out, the second applies THAT file at 100 per cent and measures the result against the first frame.
 
 ```
-SimpleCbxVideoPlayer.LinuxX11 --smoke MKV/landscape_hd.mkv --lut sepia_33.cube@40 --lut cool_33.cube@40 \
+SimpleCbxVideoPlayer.Skia.LinuxX11 --smoke MKV/landscape_hd.mkv --lut sepia_33.cube@40 --lut cool_33.cube@40 \
     --bake /tmp/chain.cube --snapshot /tmp/chain.png --no-audio --exit
-SimpleCbxVideoPlayer.LinuxX11 --smoke MKV/landscape_hd.mkv --lut /tmp/chain.cube@100 \
+SimpleCbxVideoPlayer.Skia.LinuxX11 --smoke MKV/landscape_hd.mkv --lut /tmp/chain.cube@100 \
     --snapshot /tmp/baked.png --compare /tmp/chain.png --no-audio --exit
 ```
 
@@ -327,13 +385,14 @@ up holding what was asked for - is a failure with a message, never a warning it 
 
 ### Smoke runs on the two native heads
 
-Every switch above works on the WinUI and WPF heads too, and the same pair of runs verifies a bake on them:
+Every switch above works on the Skia player's WinUI and WPF heads too, and the same pair of runs verifies a
+bake on them:
 
 ```
-src\SimpleCbxVideoPlayer.Wpf\bin\Debug\net10.0-windows10.0.19041.0\SimpleCbxVideoPlayer.Wpf.exe ^
+src\SimpleCbxVideoPlayer.Skia.Wpf\bin\Debug\net10.0-windows10.0.19041.0\SimpleCbxVideoPlayer.Skia.Wpf.exe ^
     --smoke MKV/landscape_hd.mkv --lut sepia_33.cube@40 --lut cool_33.cube@40 ^
     --bake chain.cube --snapshot chain.png --no-audio --exit
-src\SimpleCbxVideoPlayer.Wpf\bin\Debug\net10.0-windows10.0.19041.0\SimpleCbxVideoPlayer.Wpf.exe ^
+src\SimpleCbxVideoPlayer.Skia.Wpf\bin\Debug\net10.0-windows10.0.19041.0\SimpleCbxVideoPlayer.Skia.Wpf.exe ^
     --smoke MKV/landscape_hd.mkv --lut chain.cube@100 ^
     --snapshot baked.png --compare chain.png --no-audio --exit
 ```
@@ -347,7 +406,7 @@ as the first line of its `App` constructor: it attaches to the terminal it was l
 one, and rebinds `Console.Out`. It does this only when `--smoke` is on the command line - nobody wants a
 console behind their video player.
 
-**The WinUI head is unpackaged by default.** `SimpleCbxVideoPlayer.WinUI.csproj` sets
+**The WinUI head is unpackaged by default.** `SimpleCbxVideoPlayer.Skia.WinUI.csproj` sets
 `WindowsPackageType` to `None`, which is what lets it be launched from a terminal with a command line at
 all. Without it the Windows App SDK's auto-initializer never bootstraps the runtime for a launch that did
 not come from an MSIX identity, and the process dies with `REGDB_E_CLASSNOTREG` before `Main` runs. The

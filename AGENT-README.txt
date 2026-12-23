@@ -103,13 +103,18 @@ application needs them:
     single shader, or on the processor through the converter above - lets you
     draw over it, and blits it into whatever canvas your application owns. Its
     own consumer guide is src/CodeBrix.VideoPlayback.Skia/AGENT-README.txt in
-    the repository, and AGENT-README.txt at the root of its package.
+    the repository, and AGENT-README.txt at the root of its package;
+  * or CodeBrix.VideoPlayback.GraphicsCore.MitLicenseForever, the same presenter
+    for an application that draws with CodeBrix.GraphicsCore (Skia's Graphite
+    renderer on WebGPU) and wants no SkiaSharp. Its class is
+    GraphicsCoreVideoPresenter, with the same members. Its own consumer guide is
+    src/CodeBrix.VideoPlayback.GraphicsCore/AGENT-README.txt.
 
 Nothing else. There is no native binary in this package and no platform-specific
 build.
 
-THE APPLICATION CHOOSES ITS AUDIO ENGINE. Neither this package nor the Skia
-presenter package references an audio engine; both reference only
+THE APPLICATION CHOOSES ITS AUDIO ENGINE. Neither this package nor either
+presenter package references an audio engine; all of them reference only
 CodeBrix.Audio.Core, which decodes but cannot make a sound. The application adds
 the audio package for the platform it ships on:
 
@@ -136,9 +141,9 @@ CodeBrix.VideoPlayback.Authoring.Live) needs neither: an application that
 RECORDS hands it frames and sound as they arrive, and it writes any of the three
 flavours with no ffmpeg and no engine - see THE LIVE WRITER there.
 
-THE THREE PACKAGES ARE PUBLISHED TOGETHER, AT ONE VERSION. The core, the Skia
-presenter and the authoring library carry the same date-stamped version block and
-are packed in one run, so the presenter and the authoring library each depend on
+THE FOUR PACKAGES ARE PUBLISHED TOGETHER, AT ONE VERSION. The core, the two
+presenters and the authoring library carry the same date-stamped version block and
+are packed in one run, so the presenters and the authoring library each depend on
 the core at exactly the number they were built beside. Take them at matching
 versions.
 
@@ -646,6 +651,7 @@ opaque, exactly as before.
                                                the alpha step on its own, for a
                                                presenter that grades in between
     YuvShaderSource.Build(bool withAlpha) / Build(LutInterpolation, bool withAlpha)
+                                               each also takes a YuvSampleStorage last
     YuvShaderSource.AlphaChild "aPlane"; uniforms alphaScale, alphaPremultiplied
 
 WHAT THE MUXER REFUSES, with a message saying exactly what differs: an alpha
@@ -803,8 +809,9 @@ graphics context, a frame or a window.
 
 Presenting (…Rendering) - the pieces a presenter is built from
 --------------------------------------------------------------
-Everything here is drawing-library-free on purpose, so that CodeBrix.VideoPlayback.Skia
-and any other presenter share one definition rather than copying it.
+Everything here is drawing-library-free on purpose, so that CodeBrix.VideoPlayback.Skia,
+CodeBrix.VideoPlayback.GraphicsCore and any other presenter share one definition
+rather than copying it.
 
     VideoRenderPath        GpuAuto (default) | GpuNoFallback | Cpu - what you WANT
     VideoRenderBackend     Gpu | Cpu - what is actually RUNNING
@@ -848,6 +855,13 @@ and any other presenter share one definition rather than copying it.
                            colour shader is handed - a pure function of the frame
 
     YuvShaderSource        Build() / Build(LutInterpolation) / NeedsFilteredAtlas(...)
+    YuvSampleStorage       SingleChannel (default) | TwoByteChannels - how a presenter
+                           stored a plane's samples in its texture. TwoByteChannels is a
+                           10- or 12-bit plane uploaded as it is into a two-channel 8-bit
+                           texture, for a drawing library with no 16-bit single-channel
+                           one; Build(withAlpha, storage) and Build(interpolation,
+                           withAlpha, storage) join the two bytes in the shader. The
+                           uniforms are the same either way.
                            Build(bool withAlpha) / Build(LutInterpolation, bool withAlpha)
                            - the alpha variants read AlphaChild and return
                            premultiplied colour with real opacity

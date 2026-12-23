@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <!-- The Linux head: a native Wayland client in a Wayland session, an X11 client in an X11 session. -->
+  <ItemGroup>
+    <ProjectReference Include="..\SimpleCbxVideoPlayer.GraphicsCore.Core\SimpleCbxVideoPlayer.GraphicsCore.Core.csproj" />
+    <PackageReference Include="CodeBrix.GraphicsCore.LinuxX64.ApacheLicenseForever" Version="1.0.355.1098" />
+    <PackageReference Include="CodeBrix.GraphicsCore.LinuxArm64.ApacheLicenseForever" Version="1.0.355.1098" />
+    <PackageReference Include="CodeBrix.GraphicsCore.LinuxRiscv64.ApacheLicenseForever" Version="1.0.355.1098" />
+  </ItemGroup>
+
+</Project>

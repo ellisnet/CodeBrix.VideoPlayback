@@ -3,7 +3,7 @@
        The Windows-only solution: everything in SimpleCbxVideoPlayer.slnx PLUS the
        native (non-Skia) WinUI 3 and WPF heads, which require Windows-host-only
        build tooling. Open this one on a Windows machine. -->
-  <!-- SimpleCbxVideoPlayer.WinUI only declares Platforms x86/x64/ARM64 (no Any CPU),
+  <!-- SimpleCbxVideoPlayer.Skia.WinUI only declares Platforms x86/x64/ARM64 (no Any CPU),
        so the solution platforms are restricted to match - otherwise VS offers
        "Any CPU" and fails to map it to the WinUI project. -->
   <Configurations>
@@ -12,26 +12,35 @@
     <Platform Name="ARM64" />
   </Configurations>
   <Folder Name="/CodeBrixPlatform/">
-    <Project Path="src/CodeBrixPlatform/SimpleCbxVideoPlayer.UI/SimpleCbxVideoPlayer.UI.shproj" />
-    <Project Path="src/CodeBrixPlatform/SimpleCbxVideoPlayer.Core/SimpleCbxVideoPlayer.Core.csproj" />
-    <Project Path="src/CodeBrixPlatform/SimpleCbxVideoPlayer.LinuxX11/SimpleCbxVideoPlayer.LinuxX11.csproj" />
-    <Project Path="src/CodeBrixPlatform/SimpleCbxVideoPlayer.LinuxWayland/SimpleCbxVideoPlayer.LinuxWayland.csproj" />
-    <Project Path="src/CodeBrixPlatform/SimpleCbxVideoPlayer.LinuxFrameBuffer/SimpleCbxVideoPlayer.LinuxFrameBuffer.csproj" />
-    <Project Path="src/CodeBrixPlatform/SimpleCbxVideoPlayer.MacOS/SimpleCbxVideoPlayer.MacOS.csproj" />
-    <Project Path="src/CodeBrixPlatform/SimpleCbxVideoPlayer.Win32Skia/SimpleCbxVideoPlayer.Win32Skia.csproj" />
-    <Project Path="src/CodeBrixPlatform/SimpleCbxVideoPlayer.WinWpfSkia/SimpleCbxVideoPlayer.WinWpfSkia.csproj" />
+    <Project Path="src/CodeBrixPlatform/SimpleCbxVideoPlayer.Skia.UI/SimpleCbxVideoPlayer.Skia.UI.shproj" />
+    <Project Path="src/CodeBrixPlatform/SimpleCbxVideoPlayer.Skia.Core/SimpleCbxVideoPlayer.Skia.Core.csproj" />
+    <Project Path="src/CodeBrixPlatform/SimpleCbxVideoPlayer.Skia.LinuxX11/SimpleCbxVideoPlayer.Skia.LinuxX11.csproj" />
+    <Project Path="src/CodeBrixPlatform/SimpleCbxVideoPlayer.Skia.LinuxWayland/SimpleCbxVideoPlayer.Skia.LinuxWayland.csproj" />
+    <Project Path="src/CodeBrixPlatform/SimpleCbxVideoPlayer.Skia.LinuxFrameBuffer/SimpleCbxVideoPlayer.Skia.LinuxFrameBuffer.csproj" />
+    <Project Path="src/CodeBrixPlatform/SimpleCbxVideoPlayer.Skia.MacOS/SimpleCbxVideoPlayer.Skia.MacOS.csproj" />
+    <Project Path="src/CodeBrixPlatform/SimpleCbxVideoPlayer.Skia.Win32Skia/SimpleCbxVideoPlayer.Skia.Win32Skia.csproj" />
+    <Project Path="src/CodeBrixPlatform/SimpleCbxVideoPlayer.Skia.WinWpfSkia/SimpleCbxVideoPlayer.Skia.WinWpfSkia.csproj" />
+  </Folder>
+  <Folder Name="/GraphicsCore/">
+    <Project Path="src/GraphicsCore/SimpleCbxVideoPlayer.GraphicsCore.Core/SimpleCbxVideoPlayer.GraphicsCore.Core.csproj" />
+    <Project Path="src/GraphicsCore/SimpleCbxVideoPlayer.GraphicsCore.Linux/SimpleCbxVideoPlayer.GraphicsCore.Linux.csproj" />
+    <Project Path="src/GraphicsCore/SimpleCbxVideoPlayer.GraphicsCore.MacOS/SimpleCbxVideoPlayer.GraphicsCore.MacOS.csproj" />
+    <Project Path="src/GraphicsCore/SimpleCbxVideoPlayer.GraphicsCore.Windows/SimpleCbxVideoPlayer.GraphicsCore.Windows.csproj" />
   </Folder>
   <Folder Name="/Libraries/">
-    <Project Path="src/libs/SimpleCbxVideoPlayer.SkiaVideo/SimpleCbxVideoPlayer.SkiaVideo.csproj" />
+    <Project Path="src/libs/SimpleCbxVideoPlayer.GraphicsCore.Video/SimpleCbxVideoPlayer.GraphicsCore.Video.csproj" />
+    <Project Path="src/libs/SimpleCbxVideoPlayer.Skia.Video/SimpleCbxVideoPlayer.Skia.Video.csproj" />
   </Folder>
   <Folder Name="/Tests/">
-    <Project Path="tests/libs/SimpleCbxVideoPlayer.SkiaVideo.Tests/SimpleCbxVideoPlayer.SkiaVideo.Tests.csproj" />
+    <Project Path="tests/GraphicsCore/SimpleCbxVideoPlayer.GraphicsCore.Core.Tests/SimpleCbxVideoPlayer.GraphicsCore.Core.Tests.csproj" />
+    <Project Path="tests/libs/SimpleCbxVideoPlayer.GraphicsCore.Video.Tests/SimpleCbxVideoPlayer.GraphicsCore.Video.Tests.csproj" />
+    <Project Path="tests/libs/SimpleCbxVideoPlayer.Skia.Video.Tests/SimpleCbxVideoPlayer.Skia.Video.Tests.csproj" />
   </Folder>
-  <Project Path="src/SimpleCbxVideoPlayer.WinUI/SimpleCbxVideoPlayer.WinUI.csproj">
+  <Project Path="src/SimpleCbxVideoPlayer.Skia.WinUI/SimpleCbxVideoPlayer.Skia.WinUI.csproj">
     <Platform Solution="*|x86" Project="x86" />
     <Platform Solution="*|x64" Project="x64" />
     <Platform Solution="*|ARM64" Project="ARM64" />
     <Deploy Solution="Debug|x64" />
   </Project>
-  <Project Path="src/SimpleCbxVideoPlayer.Wpf/SimpleCbxVideoPlayer.Wpf.csproj" />
+  <Project Path="src/SimpleCbxVideoPlayer.Skia.Wpf/SimpleCbxVideoPlayer.Skia.Wpf.csproj" />
 </Solution>
