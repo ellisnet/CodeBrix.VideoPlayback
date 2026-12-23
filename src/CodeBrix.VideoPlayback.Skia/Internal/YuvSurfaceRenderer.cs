@@ -14,11 +14,17 @@ namespace CodeBrix.VideoPlayback.Skia.Internal;
 /// </summary>
 /// <remarks>
 /// <para>
-/// It works with or without a graphics context. WITH one, the planes are uploaded as single-channel textures
+/// It works with or without a graphics context. WITH one, the planes are uploaded as textures
 /// and the shader runs on the device - the shipping arrangement. WITHOUT one, the planes stay host images and
 /// the shader runs on Skia's raster backend, which is slower than the core's vector converter and is
 /// therefore never a render path - but it IS the same shader, the same uniforms and the same bindings, which
 /// makes it exactly what a test needs on a machine with no display.
+/// </para>
+/// <para>
+/// <b>High bit depths.</b> Not every graphics context has a 16-bit single-channel texture, and SkiaSharp
+/// converts a plane it has no texture format for to 8 bits on the processor first, which is slow and loses the
+/// extra bits. So a plane of 16-bit samples is laid out as a two-channel 8-bit one - the same bytes, uploaded as
+/// they are - and the shader joins the two bytes again (<see cref="YuvSampleStorage.TwoByteChannels" />).
 /// </para>
 /// <para>The compiled shaders are cached, so a steady stream of frames compiles nothing.</para>
 /// </remarks>
@@ -35,12 +41,8 @@ internal sealed class YuvSurfaceRenderer : IDisposable
 
     private readonly List<SKImage> images = new List<SKImage>(6);
 
-    private SKRuntimeEffect plainEffect;
-    private SKRuntimeEffect tetrahedralEffect;
-    private SKRuntimeEffect trilinearEffect;
-    private SKRuntimeEffect plainAlphaEffect;
-    private SKRuntimeEffect tetrahedralAlphaEffect;
-    private SKRuntimeEffect trilinearAlphaEffect;
+    private readonly Dictionary<(bool Lookup, LutInterpolation Interpolation, bool Alpha, YuvSampleStorage Storage), SKRuntimeEffect>
+        effects = new Dictionary<(bool, LutInterpolation, bool, YuvSampleStorage), SKRuntimeEffect>();
 
     /// <summary>Draws a frame onto a surface.</summary>
     /// <param name="frame">The frame to draw.</param>
@@ -85,9 +87,9 @@ internal sealed class YuvSurfaceRenderer : IDisposable
 
             bool useLookup = lookupAtlas != null;
             bool withAlpha = frame.HasAlpha;
-            SKRuntimeEffect effect = withAlpha
-                ? (useLookup ? EnsureLookupAlphaEffect(interpolation) : EnsurePlainAlphaEffect())
-                : (useLookup ? EnsureLookupEffect(interpolation) : EnsurePlainEffect());
+            YuvSampleStorage storage =
+                frame.Y.BytesPerSample >= 2 ? YuvSampleStorage.TwoByteChannels : YuvSampleStorage.SingleChannel;
+            SKRuntimeEffect effect = EnsureEffect(useLookup, interpolation, withAlpha, storage);
 
             // The alpha plane samples exactly like the luma plane: one texel per pixel, never filtered.
             SKImage alphaPlane = withAlpha ? PreparePlane(frame.A, "alpha", graphicsContext) : null;
@@ -168,23 +170,13 @@ internal sealed class YuvSurfaceRenderer : IDisposable
     /// <summary>Releases the compiled shaders.</summary>
     public void Dispose()
     {
-        plainEffect?.Dispose();
-        plainEffect = null;
-        tetrahedralEffect?.Dispose();
-        tetrahedralEffect = null;
-        trilinearEffect?.Dispose();
-        trilinearEffect = null;
-        plainAlphaEffect?.Dispose();
-        plainAlphaEffect = null;
-        tetrahedralAlphaEffect?.Dispose();
-        tetrahedralAlphaEffect = null;
-        trilinearAlphaEffect?.Dispose();
-        trilinearAlphaEffect = null;
+        foreach (SKRuntimeEffect effect in effects.Values) effect.Dispose();
+        effects.Clear();
     }
 
     private SKImage PreparePlane(in VideoFramePlane plane, string which, GRContext graphicsContext)
     {
-        SKColorType type = plane.BytesPerSample >= 2 ? SKColorType.R16Unorm : SKColorType.R8Unorm;
+        SKColorType type = plane.BytesPerSample >= 2 ? SKColorType.Rg88 : SKColorType.R8Unorm;
         SKImageInfo info = new SKImageInfo(plane.Width, plane.Height, type, SKAlphaType.Opaque);
 
         SKImage host;
@@ -210,55 +202,44 @@ internal sealed class YuvSurfaceRenderer : IDisposable
         if (texture == null)
         {
             throw new VideoPlaybackException(
-                $"The graphics context would not accept this frame's {which} plane as a "
-                + $"{(plane.BytesPerSample >= 2 ? "16" : "8")}-bit single-channel texture "
-                + $"({plane.Width}x{plane.Height}). The backend may not support that texture format; set "
-                + "RenderPath to Cpu to use the processor path instead.");
+                $"The graphics context would not accept this frame's {which} plane as a texture "
+                + $"({plane.Width}x{plane.Height}, {plane.BytesPerSample * 8}-bit samples). The backend may not "
+                + "support that size or format; set RenderPath to Cpu to use the processor path instead.");
         }
 
         images.Add(texture);
         return texture;
     }
 
-    private SKRuntimeEffect EnsurePlainEffect() => plainEffect ??= Compile(YuvShaderSource.Build(), null);
-
-    private SKRuntimeEffect EnsureLookupEffect(LutInterpolation interpolation)
+    private SKRuntimeEffect EnsureEffect(
+        bool useLookup,
+        LutInterpolation interpolation,
+        bool withAlpha,
+        YuvSampleStorage storage)
     {
-        if (interpolation == LutInterpolation.Trilinear)
-        {
-            return trilinearEffect ??= Compile(YuvShaderSource.Build(interpolation), interpolation);
-        }
+        // The plain shader reads no table, so the interpolation is not part of what makes it different.
+        (bool, LutInterpolation, bool, YuvSampleStorage) key =
+            (useLookup, useLookup ? interpolation : LutInterpolation.Tetrahedral, withAlpha, storage);
 
-        return tetrahedralEffect ??= Compile(YuvShaderSource.Build(interpolation), interpolation);
-    }
+        if (effects.TryGetValue(key, out SKRuntimeEffect known)) return known;
 
-    private SKRuntimeEffect EnsurePlainAlphaEffect() =>
-        plainAlphaEffect ??= Compile(YuvShaderSource.Build(true), null);
+        string source = useLookup
+            ? YuvShaderSource.Build(interpolation, withAlpha, storage)
+            : YuvShaderSource.Build(withAlpha, storage);
 
-    private SKRuntimeEffect EnsureLookupAlphaEffect(LutInterpolation interpolation)
-    {
-        if (interpolation == LutInterpolation.Trilinear)
-        {
-            return trilinearAlphaEffect ??= Compile(YuvShaderSource.Build(interpolation, true), interpolation);
-        }
-
-        return tetrahedralAlphaEffect ??= Compile(YuvShaderSource.Build(interpolation, true), interpolation);
-    }
-
-    private static SKRuntimeEffect Compile(string source, LutInterpolation? interpolation)
-    {
         SKRuntimeEffect effect = SKRuntimeEffect.CreateShader(source, out string errors);
 
         if (effect == null)
         {
             throw new VideoPlaybackException(
                 "SkiaSharp would not compile the colour shader"
-                + (interpolation.HasValue
-                    ? $" with its {interpolation.Value.ToString().ToLowerInvariant()} lookup-table stage"
+                + (useLookup
+                    ? $" with its {interpolation.ToString().ToLowerInvariant()} lookup-table stage"
                     : string.Empty)
                 + $": {errors}. Set RenderPath to Cpu to use the processor path instead.");
         }
 
+        effects.Add(key, effect);
         return effect;
     }
 }

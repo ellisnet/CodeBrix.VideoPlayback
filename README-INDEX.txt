@@ -34,8 +34,7 @@ AGENT-README FILES (consumer documentation, one per NuGet package)
       for applications that draw with CodeBrix.GraphicsCore (Skia's Graphite
       renderer on WebGPU), with no SkiaSharp dependency at all. Built around
       GraphicsCoreVideoPresenter, whose members match SkiaVideoPresenter's; it
-      takes the application's SKGraphiteContext, and uploads 10- and 12-bit
-      video at full precision.
+      takes the application's SKGraphiteContext.
 
   src/CodeBrix.VideoPlayback.Authoring/AGENT-README.txt
       CodeBrix.VideoPlayback.Authoring.MitLicenseForever - WRITES the files the

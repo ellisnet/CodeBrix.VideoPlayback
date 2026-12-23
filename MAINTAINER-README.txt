@@ -300,8 +300,7 @@ shader itself is still measured against the core converter on Skia's raster
 backend, which works everywhere.
 
 The GraphicsCore suite, tests/CodeBrix.VideoPlayback.GraphicsCore.Tests, mirrors
-it test for test and adds what only Graphite has: 10- and 12-bit video measured on
-the device, and the order in which recordings are submitted. It references
+it and adds what only Graphite has: the order in which recordings are submitted. It references
 CodeBrix.GraphicsCore.LinuxX64 for the natives. Its device tests need a WebGPU
 adapter, not a display, and skip themselves without one.
 
@@ -897,16 +896,24 @@ P3. THE GRAPHICS PATH UPLOADS WITH SKImage.FromPixels(SKPixmap) FOLLOWED BY
     rather than copying it, so the samples the decoder wrote reach the driver
     from where they already are; ToTextureImage is the only public SkiaSharp
     call that uploads host pixels to a texture. Planes go up as R8Unorm for
-    8-bit content and R16Unorm for 10- and 12-bit, and the shader multiplies by
-    255 or 65535 accordingly. SkiaSharp offers no way to REFILL an existing
+    8-bit content and as Rg88 for 10- and 12-bit: a two-channel 8-bit texture
+    holds the 16-bit little-endian words as they are, and the shader joins the
+    two bytes (YuvSampleStorage.TwoByteChannels in the core). NEVER R16Unorm. An
+    OpenGL context need not have that texture, and SkiaSharp then converts the
+    plane to 8 bits a channel on the PROCESSOR without a word: slow, and a 10-bit
+    sample in a 16-bit word keeps only its top two bits, so the colours are
+    visibly wrong - up to 103 levels in 255 on this machine's headless context.
+    Found and fixed 2026-12-22; HighBitDepthTests holds it. SkiaSharp offers no way to REFILL an existing
     texture from host memory, so the graphics path allocates a handful of small
     wrapper objects per frame; the pixels are still never copied. If a future
     SkiaSharp exposes a texture write, that is the allocation to remove.
 
-P4. ONE SkSL SHADER, IN TWO VARIANTS. Rendering/YuvShaderSource - in the CORE
+P4. ONE SkSL SHADER, IN A FEW VARIANTS. Rendering/YuvShaderSource - in the CORE
     package since the 2026-08-30 re-split - builds the source with and without
     the lookup-table stage; building two rather than binding an identity table to
-    the plain one saves a texture sample per pixel in the common case.
+    the plain one saves a texture sample per pixel in the common case. The alpha
+    plane and the two-byte sample storage of P3 are variants in the same way, and
+    the renderer keeps each one it has compiled.
     Rendering/YuvShaderUniforms computes the matrix rows, the sample offsets and
     the chroma-siting flags, and MIRRORS the CPU converter's ConversionConstants
     exactly, in floating point rather than fixed point. Both are shader TEXT and
@@ -973,13 +980,9 @@ G2. TWO DEVICE SURFACES, USED IN TURN. An application may record a Draw and
     a Graphite snapshot COPIES the surface, and mixing the two on one surface
     makes Skia print an "Intermingling" warning.
 
-G3. 10- AND 12-BIT PLANES GO UP AS Rg88. The samples are 16-bit little-endian
-    words, so a two-channel 8-bit texture holds them as they are, and the shader
-    joins the bytes (YuvSampleStorage.TwoByteChannels in the core). R16Unorm
-    cannot be relied on for a sampled texture, and a colour type the device has
-    no texture for is converted to 8 bits on the PROCESSOR first - slow, and the
-    extra bits are gone. Joining bytes is linear, so linear filtering of chroma
-    still gives the right number.
+G3. 10- AND 12-BIT PLANES GO UP AS Rg88, as they do in .Skia and for the same
+    reason - see P3. Joining bytes is linear, so linear filtering of chroma still
+    gives the right number.
 
 G4. A CONTEXT OWNS THE CANVAS TOO. A Graphite canvas can only draw images of its
     own context, so on the Cpu path WITH a context the composed picture is
@@ -999,12 +1002,13 @@ and with a lookup table.
 
     source            .Skia (OpenGL)     .GraphicsCore (Graphite)
     1080p  8-bit       3.2  /   3.9        2.4 /  3.6
-    1080p 10-bit      27.8  /  29.4        3.1 /  3.5
+    1080p 10-bit       5.0  /   6.9        3.1 /  3.5
     2160p  8-bit       5.9  /  11.2        6.5 / 12.5
-    2160p 10-bit     106    / 110          9.9 / 12.7
+    2160p 10-bit       7.2  /  12.7        9.9 / 12.7
 
-The 10-bit rows are G3 at work: SkiaSharp's OpenGL renderer has no 16-bit
-single-channel texture here, so it converts every plane on the processor first.
+Before .Skia uploaded 10-bit planes as Rg88 (P3) its two 10-bit rows read
+27.8 / 29.4 and 106 / 110. A 10-bit row far above its 8-bit one means a plane is
+being converted on the processor again.
 
 
 THE CORE / .Skia RE-SPLIT (2026-08-30)

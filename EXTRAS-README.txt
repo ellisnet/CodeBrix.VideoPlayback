@@ -404,10 +404,12 @@ P/Invokes to a library any machine with a graphics driver already has. Nothing i
 installed. Where it cannot be arranged, the graphics tests skip themselves and
 name the reason.
 
-There is no opt-in gate here: the whole suite is device-free, because Skia's
-runtime effects compile and run on its raster backend, so the colour shader is
-measured against the core's own converter with no graphics device in the picture
-at all.
+HighBitDepthTests measures 10- and 12-bit video - plain, graded and transparent -
+on the graphics device and on the raster backend against the core's converter.
+
+There is no opt-in gate here. Skia's runtime effects compile and run on its raster
+backend, so the colour shader is measured against the core's own converter even
+where there is no graphics device at all.
 
 
 tests/CodeBrix.VideoPlayback.GraphicsCore.Tests
@@ -415,8 +417,7 @@ tests/CodeBrix.VideoPlayback.GraphicsCore.Tests
 The same suite for the other presenter, and more on the graphics device, because
 that is where the two differ. HeadlessGraphicsContext.cs makes a WebGPU device and
 a Graphite context with no window and runs every test's device work on one thread.
-HighBitDepthTests measures 10- and 12-bit video on the device against the core's
-converter; GraphiteCompositionTests holds the ordering rules (a picture that was
+HighBitDepthTests is here too; GraphiteCompositionTests holds the ordering rules (a picture that was
 drawn but not yet submitted is not changed by the next frame). Where no device can
 be had, the device tests skip themselves and name the reason.
 

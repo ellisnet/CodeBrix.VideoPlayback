@@ -35,9 +35,11 @@ You get all of it by referencing this package; the usings are listed below.
 WHAT IT ACTUALLY DOES, AND WHY THE SHAPE IS WHAT IT IS
 
   * TWO RENDER PATHS, BOTH FIRST CLASS. Give it a GRContext and the three
-    Y'CbCr planes are uploaded as single-channel textures and ONE shader does
-    the colour conversion and the whole effect chain in a single pass, at full
-    sample precision. Give it nothing and the core's vector converter turns the
+    Y'CbCr planes are uploaded as textures and ONE shader does the colour
+    conversion and the whole effect chain in a single pass, at full sample
+    precision: 10- and 12-bit samples go up exactly as the decoder wrote them,
+    as the two bytes of a two-channel texture, and the shader joins them. Give
+    it nothing and the core's vector converter turns the
     frame into BGRA pixels straight into the composition surface's own memory,
     with no copy at all. The second is not a degraded mode: it is the right
     answer on a machine with no usable graphics device, and it allocates
@@ -56,7 +58,7 @@ WHAT IT ACTUALLY DOES, AND WHY THE SHAPE IS WHAT IT IS
     alpha plane (VideoFrame.HasAlpha). The presenter then composes PREMULTIPLIED
     BGRA WITH REAL OPACITY on both paths - the processor path converts, grades
     the still-straight colour, and multiplies by the alpha; the graphics path
-    uploads the alpha plane as one more single-channel texture and the shader
+    uploads the alpha plane as one more texture and the shader
     applies it - and Draw blends that over whatever your canvas already holds.
     The composition surface's background is transparent: what shows through is
     yours to decide. A frame without an alpha plane composes opaque, exactly as

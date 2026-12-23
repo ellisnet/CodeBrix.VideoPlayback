@@ -122,6 +122,7 @@ Add, as your application needs them:
 * Colour effects, including lookup-table chains, and the resultant table they compose to
 * Capturing the composed frame as an `SKImage`
 * Transparent video on both paths: premultiplied colour with real opacity, drawn over whatever is behind it
+* 10- and 12-bit video at full precision on the graphics device, with no conversion on the processor
 * Composition statistics and frame counters
 * Plain SkiaSharp only: no view package, no native asset, no windowing toolkit
 
@@ -131,7 +132,6 @@ Add, as your application needs them:
   into `CodeBrix.GraphicsCore.Skia` canvases
 * A graphics-device path on Skia's Graphite renderer and WebGPU: the presenter needs only the application's
   `SKGraphiteContext`
-* 10- and 12-bit video at full precision on the graphics device, with no conversion on the processor
 * Windows, macOS and Linux, with no SkiaSharp dependency
 
 ## CodeBrix.VideoPlayback.Authoring supports:

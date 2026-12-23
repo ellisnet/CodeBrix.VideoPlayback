@@ -34,7 +34,7 @@ namespace CodeBrix.VideoPlayback.Skia;
 /// </para>
 /// <para>
 /// <b>Two render paths, both first class.</b> On the graphics path the three planes are uploaded as
-/// single-channel textures and ONE shader does the colour conversion and the whole effect chain in a single
+/// textures and ONE shader does the colour conversion and the whole effect chain in a single
 /// pass, at full sample precision. On the processor path the core's vector converter turns the frame into
 /// BGRA pixels straight into the composition surface's own memory, with no copy at all. Neither is a
 /// degraded version of the other: the processor path is the right answer on a machine with no usable
