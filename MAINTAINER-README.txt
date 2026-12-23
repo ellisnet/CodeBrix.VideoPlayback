@@ -905,10 +905,17 @@ P3. THE GRAPHICS PATH UPLOADS WITH SKImage.FromPixels(SKPixmap) FOLLOWED BY
     plane to 8 bits a channel on the PROCESSOR without a word: slow, and a 10-bit
     sample in a 16-bit word keeps only its top two bits, so the colours are
     visibly wrong - up to 103 levels in 255 on this machine's headless context.
-    Found and fixed 2026-12-22; HighBitDepthTests holds it. SkiaSharp offers no way to REFILL an existing
-    texture from host memory, so the graphics path allocates a handful of small
-    wrapper objects per frame; the pixels are still never copied. If a future
-    SkiaSharp exposes a texture write, that is the allocation to remove.
+    HighBitDepthTests holds it.
+    The join itself (YuvShaderSource.JoinBytes) must work at REDUCED PRECISION:
+    phone and tablet processors compute OpenGL ES mediump in 16 bits, where a
+    factor of 1/65535 is zero and the picture comes out solid green. Keep the
+    bytes in float variables and the factors large. No desktop machine shows
+    this fault, so after changing the shader text look at a 10-bit video on a
+    real Android device too.
+    SkiaSharp offers no way to REFILL an existing texture from host memory, so
+    the graphics path allocates a handful of small wrapper objects per frame; the
+    pixels are still never copied. If a future SkiaSharp exposes a texture write,
+    that is the allocation to remove.
 
 P4. ONE SkSL SHADER, IN A FEW VARIANTS. Rendering/YuvShaderSource - in the CORE
     package since the 2026-08-30 re-split - builds the source with and without

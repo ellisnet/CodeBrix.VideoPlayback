@@ -220,8 +220,16 @@ uniform float alphaPremultiplied;
     };
 
     /// <summary>Joins a sample's two bytes into what a 16-bit single-channel texture would have returned.</summary>
+    /// <remarks>
+    /// On OpenGL ES a <c>half</c> is <c>mediump</c>, which phone and tablet graphics processors really do compute in
+    /// 16 bits, and <c>float(texel.r) * 255.0</c> is still <c>mediump</c>: a conversion and a literal do not raise the
+    /// precision. A factor as small as 1/65535 is then flushed to zero and the picture is solid green. So the bytes go
+    /// into <c>float</c> variables first, which does raise it, and no factor is too small for 16 bits.
+    /// </remarks>
     private const string JoinBytes = @"float joinBytes(half4 texel) {
-    return ((float(texel.r) * 255.0) + (float(texel.g) * 65280.0)) * (1.0 / 65535.0);
+    float low = texel.r;
+    float high = texel.g;
+    return (low * (255.0 / 65535.0)) + (high * (65280.0 / 65535.0));
 }
 ";
 

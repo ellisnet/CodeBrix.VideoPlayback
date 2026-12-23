@@ -35,6 +35,21 @@ public class YuvSampleStorageTests
     }
 
     [Fact]
+    public void The_two_bytes_are_joined_with_full_precision_and_no_tiny_factor()
+    {
+        // Reduced-precision graphics processors (OpenGL ES on phones and tablets) flush a factor of 1/65535 to zero and
+        // draw solid green; desktop ones do not, so only the text can be checked here.
+        //Arrange & Act
+        string source = YuvShaderSource.Build(false, YuvSampleStorage.TwoByteChannels);
+
+        //Assert
+        source.Should().Contain("float low = texel.r;");
+        source.Should().Contain("float high = texel.g;");
+        source.Should().NotContain("1.0 / 65535.0");
+        source.Should().NotContain("float(texel.");
+    }
+
+    [Fact]
     public void An_unknown_storage_is_refused()
     {
         //Arrange
