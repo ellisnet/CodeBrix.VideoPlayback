@@ -301,8 +301,10 @@ backend, which works everywhere.
 
 The GraphicsCore suite, tests/CodeBrix.VideoPlayback.GraphicsCore.Tests, mirrors
 it and adds what only Graphite has: the order in which recordings are submitted. It references
-CodeBrix.GraphicsCore.LinuxX64 for the natives. Its device tests need a WebGPU
-adapter, not a display, and skip themselves without one.
+CodeBrix.GraphicsCore.LinuxX64 and CodeBrix.GraphicsCore.WindowsX64 for the
+natives; on a platform whose package is missing, every test that touches Skia
+fails to load CodeBrixSkia. Its device tests need a WebGPU adapter, not a
+display, and skip themselves without one.
 
 THE "ALLOCATES NOTHING" TESTS ARE MEASURED MORE THAN ONCE, and there is a reason.
 Six tests assert that a warm loop allocates EXACTLY zero managed bytes - the frame

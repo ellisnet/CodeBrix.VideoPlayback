@@ -14,10 +14,11 @@
     <PackageReference Include="xunit.v3" Version="4.0.4" />
     <PackageReference Include="SilverAssertions.ApacheLicenseForever" Version="1.0.335.145" />
     <!--
-      The TEST project supplies GraphicsCore's native libraries for this machine; the LIBRARY never does,
+      The TEST project supplies GraphicsCore's native libraries for the machines it runs on; the LIBRARY never does,
       because the application picks the platform packages for what it ships on. See MAINTAINER-README.txt.
     -->
     <PackageReference Include="CodeBrix.GraphicsCore.LinuxX64.ApacheLicenseForever" Version="1.0.355.1098" />
+    <PackageReference Include="CodeBrix.GraphicsCore.WindowsX64.ApacheLicenseForever" Version="1.0.355.1098" />
   </ItemGroup>
 
   <ItemGroup>
