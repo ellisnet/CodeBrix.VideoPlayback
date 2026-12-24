@@ -100,7 +100,7 @@
 
   <!--
     The core is referenced as a project here and packs as a package DEPENDENCY, not as a bundled assembly -
-    all four projects carry the same date-stamped version block, so one pack run stamps them with one
+    every package project carries the same date-stamped version block, so one pack run stamps them with one
     version and this package depends on the core at exactly that number.
   -->
   <ItemGroup>

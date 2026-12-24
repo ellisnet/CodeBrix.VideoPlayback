@@ -9,11 +9,11 @@ CodeBrix.VideoPlayback.Skia, which draws those frames through SkiaSharp,
 CodeBrix.VideoPlayback.GraphicsCore, which draws them through
 CodeBrix.GraphicsCore, and CodeBrix.VideoPlayback.Authoring, a
 developer-machine library that WRITES the files the first one reads. This file
-ships inside all four packages.
+ships inside every one of those packages.
 
-NONE OF THE FOUR ASSEMBLIES THIS REPOSITORY PRODUCES INCORPORATES ANY
+NONE OF THE ASSEMBLIES THIS REPOSITORY PRODUCES INCORPORATES ANY
 THIRD-PARTY SOURCE CODE. Nothing is vendored, ported or adapted. Every line of
-all four was written for this repository from the published specifications
+them was written for this repository from the published specifications
 listed below, and no other implementation of any of these formats was read while
 writing them.
 
@@ -147,7 +147,7 @@ tests/assets/authoring/README.txt carries that declaration and
 tests/assets/authoring/MANIFEST.txt the per-file record.
 
 FFMPEG. No FFmpeg binary and no FFmpeg source is shipped by, bundled with or
-vendored into any of the four packages this repository produces, and FFmpeg is
+vendored into any of the packages this repository produces, and FFmpeg is
 not a dependency of the playback library, of the presenters, or of any application
 that plays a file. What FFmpeg is, is the tool the AUTHORING package DRIVES: that
 library builds command lines and CodeBrix.VideoProcessing launches the ffmpeg and
@@ -167,7 +167,7 @@ TEST AND SAMPLE ASSETS ONLY: the .cube colour lookup tables in tests/assets/LUTs
 THIS SECTION COVERS DATA FILES, NOT CODE, AND NOT ANY SHIPPED PACKAGE. The files
 described here are ".cube" colour lookup tables used by this repository's tests
 and samples. They are read at run time as text. NONE OF THEM IS COMPILED INTO ANY
-ASSEMBLY, none is embedded as a resource, and NONE OF THE FOUR PACKAGES THIS
+ASSEMBLY, none is embedded as a resource, and NONE OF THE PACKAGES THIS
 REPOSITORY PRODUCES CONTAINS ANY OF THEM: they ship no lookup table of any
 kind. They are committed so that the .cube
 reader has real files to be measured against and the samples have real looks to
