@@ -36,6 +36,7 @@ public sealed class VideoFramePresenter : IDisposable
     private long presented;
     private long superseded;
     private long late;
+    private long clearCount;
     private bool disposed;
 
     /// <summary>Creates an empty presenter.</summary>
@@ -64,6 +65,19 @@ public sealed class VideoFramePresenter : IDisposable
 
     /// <summary>The timestamp of the frame most recently collected for display.</summary>
     public TimeSpan LastPresentedTimestamp { get; private set; }
+
+    /// <summary>How often <see cref="Clear" /> has emptied the mailbox.</summary>
+    /// <remarks>
+    /// A frame that was taken ahead (see <see cref="TryTakeAhead" />) before the last <see cref="Clear" /> belongs to a
+    /// position or a file that playback has left.
+    /// </remarks>
+    public long ClearCount
+    {
+        get
+        {
+            lock (gate) return clearCount;
+        }
+    }
 
     /// <summary>Takes a snapshot of the presenter's counters.</summary>
     /// <returns>The counters as they stood at the moment of the call.</returns>
@@ -126,6 +140,55 @@ public sealed class VideoFramePresenter : IDisposable
     }
 
     /// <summary>
+    /// Collects the newest frame to get it ready ahead of being shown, without counting it as presented yet.
+    /// </summary>
+    /// <param name="frame">
+    /// The frame, carrying a reference the caller now owns and must dispose; null when the method returns
+    /// false.
+    /// </param>
+    /// <param name="clearedBefore">
+    /// <see cref="ClearCount" /> at the moment the frame was taken. When it has risen by the time the frame would be
+    /// shown, the frame is out of date and must not be.
+    /// </param>
+    /// <returns>True when a frame was collected; false when the mailbox is empty.</returns>
+    /// <remarks>
+    /// For a view that prepares its pictures on a thread of its own, where a newer frame may overtake one that is ready.
+    /// Say afterwards what became of each frame, once: <see cref="NotifyPresented" /> or
+    /// <see cref="NotifySuperseded" />. A view that draws what it takes calls <see cref="TryTakeLatest" /> instead.
+    /// </remarks>
+    public bool TryTakeAhead(out VideoFrame frame, out long clearedBefore)
+    {
+        lock (gate)
+        {
+            clearedBefore = clearCount;
+            frame = pending;
+            pending = null;
+            return frame != null;
+        }
+    }
+
+    /// <summary>Records that a frame from <see cref="TryTakeAhead" /> is being shown.</summary>
+    /// <param name="frame">The frame. The caller keeps its reference.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="frame" /> is null.</exception>
+    public void NotifyPresented(VideoFrame frame)
+    {
+        if (frame == null) throw new ArgumentNullException(nameof(frame));
+        lock (gate)
+        {
+            presented++;
+            LastPresentedTimestamp = frame.Timestamp;
+        }
+    }
+
+    /// <summary>
+    /// Records that a frame from <see cref="TryTakeAhead" /> will not be shown: a newer one overtook it.
+    /// </summary>
+    public void NotifySuperseded()
+    {
+        lock (gate) superseded++;
+    }
+
+    /// <summary>
     /// Records that the session dropped a frame for arriving after its moment - a decoder falling behind, not
     /// a display falling behind.
     /// </summary>
@@ -144,6 +207,7 @@ public sealed class VideoFramePresenter : IDisposable
         {
             dropped = pending;
             pending = null;
+            clearCount++;
         }
 
         dropped?.Dispose();

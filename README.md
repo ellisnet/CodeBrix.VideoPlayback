@@ -4,7 +4,7 @@ Royalty-free video playback for .NET, with no native binaries, no drawing depend
 dependency. It reads **WebM and Matroska** files carrying AV1 video with Opus or Vorbis audio and any number of
 text caption tracks, and reads and writes **`.cbv`** - a bespoke container laid out so that the whole index and
 every caption cue sit in front of the media data, which is what makes a shipped-with-the-app clip start
-instantly and a seek cost one read. CodeBrix.VideoPlayback is provided as four .NET 10 libraries and their
+instantly and a seek cost one read. CodeBrix.VideoPlayback is provided as a set of .NET 10 libraries and their
 associated NuGet packages: `CodeBrix.VideoPlayback.MitLicenseForever` (playback),
 `CodeBrix.VideoPlayback.Skia.MitLicenseForever` (a presenter that draws the frames with SkiaSharp),
 `CodeBrix.VideoPlayback.GraphicsCore.MitLicenseForever` (the same presenter for CodeBrix.GraphicsCore, with no
@@ -132,6 +132,9 @@ Add, as your application needs them:
   into `CodeBrix.GraphicsCore.Skia` canvases
 * A graphics-device path on Skia's Graphite renderer and WebGPU: the presenter needs only the application's
   `SKGraphiteContext`
+* A choice of where frames are composed: by default inside your paint, on a recorder your application lends,
+  or on a thread of the presenter's own, which leaves the user-interface thread with drawing one finished
+  picture (`ComposeOffThread`)
 * Windows, macOS and Linux, with no SkiaSharp dependency
 
 ## CodeBrix.VideoPlayback.Authoring supports:
@@ -375,7 +378,7 @@ An Android device proof that authors all three modes, exports them to MP4 and pl
 
 ## License
 
-CodeBrix.VideoPlayback is licensed under the MIT License, all four packages - see the
+CodeBrix.VideoPlayback is licensed under the MIT License, all of its packages - see the
 [LICENSE](https://github.com/ellisnet/CodeBrix.VideoPlayback/blob/main/LICENSE) file.
 
 For licensing and provenance information about the open source code included in

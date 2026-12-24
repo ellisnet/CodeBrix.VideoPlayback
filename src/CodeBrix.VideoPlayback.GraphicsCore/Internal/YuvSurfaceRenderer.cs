@@ -46,6 +46,12 @@ internal sealed class YuvSurfaceRenderer : IDisposable
     private SKImage uploadedAtlasSource;
     private SKImage uploadedAtlas;
 
+    /// <summary>
+    /// How often the atlas has been uploaded. An upload is part of a recording, and is lost with one that never reaches the
+    /// device: whoever drops a recording compares this and calls <see cref="ReleaseUploads" />.
+    /// </summary>
+    internal int AtlasUploads { get; private set; }
+
     /// <summary>Draws a frame onto a surface.</summary>
     /// <param name="frame">The frame to draw.</param>
     /// <param name="surface">The surface to draw onto, which must be the frame's coded size.</param>
@@ -97,12 +103,16 @@ internal sealed class YuvSurfaceRenderer : IDisposable
             // The alpha plane samples exactly like the luma plane: one texel per pixel, never filtered.
             SKImage alphaPlane = withAlpha ? PreparePlane(frame.A, "alpha", recorder) : null;
 
+            // Two-byte chroma is blended in the shader, from the texels themselves.
+            SKSamplingOptions chromaSampling =
+                storage == YuvSampleStorage.TwoByteChannels ? ExactSampling : SmoothSampling;
+
             using SKShader lumaShader =
                 luma.ToRawShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, LumaSampling);
             using SKShader blueShader =
-                blueChroma.ToRawShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, SmoothSampling);
+                blueChroma.ToRawShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, chromaSampling);
             using SKShader redShader =
-                redChroma.ToRawShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, SmoothSampling);
+                redChroma.ToRawShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, chromaSampling);
             // The trilinear variant LEANS ON the sampler's filter; the tetrahedral one fetches node values
             // and a filter would blend them into something that is not a node at all.
             using SKShader lookupShader = useLookup
@@ -163,7 +173,10 @@ internal sealed class YuvSurfaceRenderer : IDisposable
         }
     }
 
-    /// <summary>Lets go of what was uploaded, because the recorder it was uploaded through is going away.</summary>
+    /// <summary>
+    /// Lets go of what was uploaded, because the recorder it was uploaded through is going away or the recording that held
+    /// the upload was dropped.
+    /// </summary>
     internal void ReleaseUploads()
     {
         uploadedAtlas?.Dispose();
@@ -191,6 +204,7 @@ internal sealed class YuvSurfaceRenderer : IDisposable
                 $"The graphics device would not accept the {atlas.Width}x{atlas.Height} lookup-table atlas as a "
                 + "texture. Lower EffectLutSize, or set RenderPath to Cpu to use the processor path instead.");
         uploadedAtlasSource = atlas;
+        AtlasUploads++;
         return uploadedAtlas;
     }
 

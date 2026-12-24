@@ -1,5 +1,6 @@
 using System;
 using CodeBrix.GraphicsCore.Skia;
+using CodeBrix.GraphicsCore.WebGpu.Native;
 using CodeBrix.VideoPlayback.Color;
 using CodeBrix.VideoPlayback.Color.Luts;
 using CodeBrix.VideoPlayback.Decoding;
@@ -78,6 +79,49 @@ public class HighBitDepthTests
         for (int i = 0; i < expected.Length; i++) worst = Math.Max(worst, Math.Abs(expected[i] - actual[i]));
         output.WriteLine($"{layout} {bitDepth}-bit, device {onDevice}: worst channel difference {worst}.");
         worst.Should().BeLessThanOrEqualTo(3);
+    }
+
+    [Theory]
+    [InlineData(VideoPixelLayout.I420, 10)]
+    [InlineData(VideoPixelLayout.I420, 12)]
+    [InlineData(VideoPixelLayout.I422, 10)]
+    public unsafe void Chroma_is_right_on_an_adapter_that_blends_eight_bit_texels_in_eight_bits(VideoPixelLayout layout, int bitDepth)
+    {
+        //Arrange - the platform's software adapter
+        WebGpuDeviceOptions options = new WebGpuDeviceOptions { RenderPath = WebGpuRenderPath.Cpu, Label = "software adapter" };
+        bool made = WebGpuDevice.TryCreate(options, out WebGpuDevice device, out string reason);
+        Assert.SkipUnless(made, "No software adapter: " + reason);
+        using (device)
+        {
+            using SKGraphiteDawnBackendContext backend = new SKGraphiteDawnBackendContext
+            {
+                WgpuInstance = (IntPtr)device.Instance.Handle,
+                WgpuDevice = (IntPtr)device.Device.Handle,
+                WgpuQueue = (IntPtr)device.Queue.Handle,
+            };
+            using SKGraphiteContext graphics = SKGraphiteContext.CreateDawn(backend);
+            using PinnedFrameBufferPool pool = new PinnedFrameBufferPool();
+            using VideoFrame frame = CreatePattern(pool, layout, bitDepth);
+            byte[] expected = new byte[Width * Height * 4];
+            VideoFrameConverter.ToBgra32(frame, expected, Width * 4);
+
+            //Act
+            byte[] actual;
+            using (GraphicsCoreVideoPresenter presenter =
+                new GraphicsCoreVideoPresenter(graphics) { RenderPath = VideoRenderPath.GpuNoFallback })
+            {
+                presenter.Present(frame);
+                presenter.Update();
+                using SKImage composed = presenter.CaptureComposedFrame();
+                actual = Pixels(composed);
+            }
+
+            //Assert
+            int worst = 0;
+            for (int i = 0; i < expected.Length; i++) worst = Math.Max(worst, Math.Abs(expected[i] - actual[i]));
+            output.WriteLine($"{layout} {bitDepth}-bit, software adapter: worst channel difference {worst}.");
+            worst.Should().BeLessThanOrEqualTo(3);
+        }
     }
 
     [Fact]

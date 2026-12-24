@@ -186,6 +186,59 @@ public class VideoFramePresenterTests
         pool.GetStatistics().Pooled.Should().Be(1);
     }
 
+    [Fact]
+    public void A_frame_taken_ahead_counts_as_presented_or_superseded_only_when_that_is_said()
+    {
+        //Arrange
+        using PinnedFrameBufferPool pool = new PinnedFrameBufferPool();
+        using VideoFramePresenter presenter = new VideoFramePresenter();
+        using VideoFrame first = NewFrame(pool, TimeSpan.FromSeconds(1));
+        using VideoFrame second = NewFrame(pool, TimeSpan.FromSeconds(2));
+
+        //Act
+        presenter.Post(first);
+        presenter.TryTakeAhead(out VideoFrame overtaken, out _).Should().BeTrue();
+        presenter.Post(second);
+        presenter.TryTakeAhead(out VideoFrame shown, out _).Should().BeTrue();
+        VideoFramePresenterStatistics before = presenter.GetStatistics();
+        presenter.NotifySuperseded();
+        presenter.NotifyPresented(shown);
+        VideoFramePresenterStatistics after = presenter.GetStatistics();
+        TimeSpan last = presenter.LastPresentedTimestamp;
+        overtaken.Dispose();
+        shown.Dispose();
+
+        //Assert
+        before.Posted.Should().Be(2);
+        before.Presented.Should().Be(0);
+        before.Superseded.Should().Be(0);
+        after.Presented.Should().Be(1);
+        after.Superseded.Should().Be(1);
+        last.Should().Be(TimeSpan.FromSeconds(2));
+        presenter.TryTakeAhead(out VideoFrame none, out _).Should().BeFalse();
+        (none == null).Should().BeTrue();
+    }
+
+    [Fact]
+    public void Clear_makes_a_frame_that_was_taken_ahead_out_of_date()
+    {
+        //Arrange
+        using PinnedFrameBufferPool pool = new PinnedFrameBufferPool();
+        using VideoFramePresenter presenter = new VideoFramePresenter();
+        using VideoFrame frame = NewFrame(pool, TimeSpan.Zero);
+
+        //Act
+        presenter.Post(frame);
+        presenter.TryTakeAhead(out VideoFrame taken, out long clearedBefore);
+        bool upToDate = clearedBefore == presenter.ClearCount;
+        presenter.Clear();
+        taken.Dispose();
+
+        //Assert
+        upToDate.Should().BeTrue();
+        presenter.ClearCount.Should().Be(clearedBefore + 1);
+    }
+
     private static VideoFrame NewFrame(PinnedFrameBufferPool pool, TimeSpan timestamp)
     {
         VideoFrameBufferDescriptor descriptor = new VideoFrameBufferDescriptor(64, 36, VideoPixelLayout.I420, 8);

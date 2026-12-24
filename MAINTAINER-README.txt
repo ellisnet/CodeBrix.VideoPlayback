@@ -10,7 +10,7 @@ in this file is needed to use the package.
 
 PURPOSE AND SCOPE
 =================
-This repository produces FOUR NuGet packages:
+This repository produces these NuGet packages:
 
   CodeBrix.VideoPlayback.MitLicenseForever
       License:       MIT
@@ -127,7 +127,7 @@ included - so Authoring still references no decoder package.
   with its own decoder skip it. No THIRD-PARTY-NOTICES entry: it is a CodeBrix
   package and carries its own notices.
 
-All FOUR projects carry the SAME date-stamped version block, so one pack run
+All package projects carry the SAME date-stamped version block, so one pack run
 stamps them with one version and the dependency the presenters and the authoring
 library each declare on the core is that same number. THEY ARE PUBLISHED
 TOGETHER, as one event, at one version - core, .Skia, .GraphicsCore and
@@ -222,8 +222,8 @@ BUILDING
 ========
     dotnet build CodeBrix.VideoPlayback.slnx -c Release
 
-Nine projects: the three libraries, their three test projects, the two console
-tools, and the consumer-shape sample. `global.json` selects the
+The solution holds the libraries, a test project for each of them, the console
+tools and the consumer-shape sample. `global.json` selects the
 Microsoft.Testing.Platform runner and pins NO SDK version, matching the rest of
 the family - the machine's newest installed SDK is the one that builds.
 
@@ -241,10 +241,10 @@ TESTING
 THE TEST RUNNER IS Microsoft.Testing.Platform, selected by `global.json` at the
 repository root. That file does nothing else - it pins no SDK version - and it
 must stay committed: without it `dotnet test` falls back to the older VSTest
-bridge. None of the three test projects references a coverage collector, so a
+bridge. No test project references a coverage collector, so a
 run collects no coverage and needs no extra package to succeed.
 
-Two suites are opt-in, and both are skipped by default:
+These suites are opt-in, and skipped by default:
 
     CODEBRIX_AUDIO_RUN_PLAYBACK_TESTS=1      opens the audio device and makes a
                                              noise (VideoPlaybackSessionAudioTests)
@@ -254,8 +254,8 @@ Run one class at a time with `--filter-class "CodeBrix.VideoPlayback.Tests.<Name
 Passing several class names separated by a bar reports "zero tests ran" on this
 SDK; run them one at a time or run the whole suite.
 
-THE "Process-wide registries" COLLECTION. Four classes share it and therefore
-never run at the same time: VideoDecodersTests (which REGISTERS process-wide video
+THE "Process-wide registries" COLLECTION. The classes that share it never
+run at the same time: VideoDecodersTests (which REGISTERS process-wide video
 factories serving 'av01' and clears the registry), VideoPlaybackFailureTests and
 AudioDecoderProbeTests (which READ those registries and need them empty), and
 VideoPlaybackSessionAudioTests (which starts the shared audio output and registers
@@ -307,7 +307,7 @@ fails to load CodeBrixSkia. Its device tests need a WebGPU adapter, not a
 display, and skip themselves without one.
 
 THE "ALLOCATES NOTHING" TESTS ARE MEASURED MORE THAN ONCE, and there is a reason.
-Six tests assert that a warm loop allocates EXACTLY zero managed bytes - the frame
+These tests assert that a warm loop allocates EXACTLY zero managed bytes - the frame
 pool, the frame object, the presenter mailbox, the colour converter, the whole
 decode path, and each presenter's draw loop. The measurement is
 GC.GetAllocatedBytesForCurrentThread, which counts everything the THREAD did,
@@ -403,15 +403,15 @@ src/CodeBrix.VideoPlayback.Authoring/ landing at the package ROOT:
 Its dependencies are CodeBrix.VideoPlayback.MitLicenseForever at the version
 being packed and the packages hard rule 1b names. Anything else is a defect.
 
-Pack all four in ONE run so they agree on a version:
+Pack them all in ONE run so they agree on a version:
 
     dotnet pack CodeBrix.VideoPlayback.slnx -c Release -o <folder>
 
-PUBLISH ALL FOUR TOGETHER. The presenters and the authoring library each declare
+PUBLISH ALL OF THEM TOGETHER. The presenters and the authoring library each declare
 the core at the exact version they were packed beside, so publishing one without
 the others leaves a package on nuget.org whose dependency does not exist. The
-release event is: pack the solution once, verify the four dependency sets, push
-the four.
+release event is: pack the solution once, verify the dependency set of each
+package, push them all.
 
 
 PROVENANCE / VENDORED SOURCES
@@ -906,12 +906,16 @@ P3. THE GRAPHICS PATH UPLOADS WITH SKImage.FromPixels(SKPixmap) FOLLOWED BY
     sample in a 16-bit word keeps only its top two bits, so the colours are
     visibly wrong - up to 103 levels in 255 on this machine's headless context.
     HighBitDepthTests holds it.
-    The join itself (YuvShaderSource.JoinBytes) must work at REDUCED PRECISION:
-    phone and tablet processors compute OpenGL ES mediump in 16 bits, where a
-    factor of 1/65535 is zero and the picture comes out solid green. Keep the
-    bytes in float variables and the factors large. No desktop machine shows
-    this fault, so after changing the shader text look at a 10-bit video on a
-    real Android device too.
+    The shader joins the bytes FIRST and blends chroma after, with fetches of its
+    own (YuvShaderSource.JoinedRead); G3 says why, and it is the same in both
+    presenters. So two-byte chroma planes are bound with the exact sampler.
+    The join (YuvShaderSource.JoinBytes) and that blend must work at REDUCED
+    PRECISION: phone and tablet processors compute OpenGL ES mediump in 16 bits,
+    where a factor of 1/65535 is zero and the picture comes out solid green. Keep
+    the bytes, the joined samples, the coordinates and the blend weights in float
+    variables and the factors large; YuvSampleStorageTests checks the text. No
+    desktop machine shows this fault, so after changing the shader text look at a
+    10-bit video on a real Android device too.
     SkiaSharp offers no way to REFILL an existing texture from host memory, so
     the graphics path allocates a handful of small wrapper objects per frame; the
     pixels are still never copied. If a future SkiaSharp exposes a texture write,
@@ -936,7 +940,16 @@ P4a. A REFUSED VIDEO GOES TO THE PROCESSOR UNDER GpuAuto. Both presenters compos
     when the context changes and when RenderPath is set, never per frame. In the
     GraphicsCore presenter the processor's picture must still become a texture, so
     one that is too large for that is scaled down to fit (UploadToFit): without it
-    the fallback failed for the very reason it was needed.
+    the fallback failed for the very reason it was needed. When the context will
+    not even make a recorder there is no upload at all. The picture then stays in
+    host memory and Draw hands the canvas an IMAGE of it, which a device canvas
+    takes when its recorder has an image provider. Not SKSurface.Draw: a raster
+    surface drawn on a device canvas with a provider ended the process
+    (CodeBrix.GraphicsCore 1.0.355.1098, seen 2026-12-23).
+    All of this holds for a frame the GraphicsCore presenter composed on its own
+    thread (G1b): FallBack is the one way out for both. It sends the worker away
+    first, and goes on with the picture the worker had finished meanwhile, if there
+    is one, because that is newer than the refused frame.
 
 P5. CHROMA SITING IN THE SHADER IS THE COORDINATE, NOT A BRANCH. A luma
     coordinate maps to a chroma coordinate one of three ways per axis: straight
@@ -945,9 +958,10 @@ P5. CHROMA SITING IN THE SHADER IS THE COORDINATE, NOT A BRANCH. A luma
     when it sits between two, because a pixel centre at x + 0.5 becomes
     x/2 + 0.25 - a quarter of a chroma texel from the near centre, which is
     exactly the 3:1 blend the specification asks for and which the sampler's own
-    linear filter then performs for free. Vertical siting means co-sited
-    HORIZONTALLY and halfway VERTICALLY; reading it the other way inverts the
-    upsampling, and there is a test named for it.
+    linear filter then performs for free (for 8-bit planes; two-byte planes are
+    blended in the shader at the same coordinate, see G3). Vertical siting means
+    co-sited HORIZONTALLY and halfway VERTICALLY; reading it the other way inverts
+    the upsampling, and there is a test named for it.
 
 P6. THE RESULTANT LOOKUP TABLE IS A STRIP, NOT A CUBE. SkSL has no
     three-dimensional sampler, so the composed grid is laid out as size tiles of
@@ -996,7 +1010,9 @@ G1a. OR IT COMPOSES ON THE APPLICATION'S RECORDER, given with
     UseGpu(context, recorder). Then SubmitRecording does nothing and the work is
     part of the application's recording. This exists for speed: the extra snap,
     insert and submit cost the drawing thread about a quarter of a millisecond a
-    frame. It has no counterpart in .Skia, where a GRContext has no recorders. The
+    frame. It has no counterpart in .Skia, where a GRContext has no recorders. It
+    comes before G1b: a lent recorder is one thread's, so MayUseWorker says no while
+    there is one, and ComposeOffThread waits with its value unchanged. The
     recorder is never disposed, and never touched after another one is given.
     THAT LAST PART TOOK A CRASH TO GET RIGHT. Graphite keeps a surface's last
     drawing on the surface, and writes it into the recorder's upload memory when
@@ -1015,6 +1031,58 @@ G1a. OR IT COMPOSES ON THE APPLICATION'S RECORDER, given with
     that picture later. The thread check is there because Graphite itself notices
     two threads on one recorder only in debug builds.
 
+G1b. OR IT COMPOSES ON A THREAD OF ITS OWN (ComposeOffThread,
+    GraphicsCoreVideoPresenter.Worker.cs). Graphite allows a recorder to be used by
+    one thread at a time, and calls on the context by one thread; so the worker
+    records and snaps, and the drawing thread inserts. A layer or a Composing
+    handler is drawn on the drawing thread, so with one the worker rests. .Skia has
+    no such mode: this rests on Graphite's recordings, and a GRContext and all that
+    is made with it belong to one thread. FALSE BY DEFAULT, because of the last
+    point below: the package cannot know whether its host announces the end of its
+    device. Dawn takes one lock for the
+    whole device around most calls, but Graphite fills its upload buffers outside
+    it. Queue.WriteTexture copies INSIDE that lock and would hold up the drawing
+    thread: do not change to it. What is easy to break:
+    - THE PICTURE SHOWN MUST BE THE NEWEST AT THE PAINT, not at the asking. Before a
+      finished picture could be replaced, pictures were a whole frame older.
+    - A FRAME TAKEN AHEAD CAN GO OUT OF DATE. A seek empties the mailbox, and the
+      picture the worker had finished was shown after it. Hence ClearCount.
+    - LEAVING THE WORKER MUST NOT LOSE A FRAME. It may be the last one for a long
+      time (paused), and while the worker is in charge nobody else is told of it.
+    - ENTERING IT MUST NOT LOSE THE PICTURE. Coming from a lent recorder the
+      surface goes with that recorder, so Update builds the picture again. The
+      paint would do it too, but not a capture without a paint.
+    - A DROPPED RECORDING TAKES ITS UPLOADS WITH IT. The planes are uploaded for
+      every frame, but the lookup atlas only when the grade changes. When the first
+      graded picture was replaced before a paint, every later one read an atlas
+      that had never been filled. So an atlas counts as uploaded only when a
+      recording made with it was inserted (ForgetLostAtlas). Mind this for
+      anything else that is to be kept from one frame to the next.
+    - DISPOSE WAITS FOR THE WORKER, which may be raising Invalidated. Hence the
+      rule that a handler never waits for the drawing thread. The event the worker
+      waits on is not disposed: the decode thread may be about to set it.
+    - A DEVICE DESTROYED UNDER THE WORKER ENDS THE PROCESS (exit code 139, or 134).
+      DeviceBase::Destroy calls the lost callback first and frees the mapped memory
+      next. Only whoever made the device can register that callback, and neither
+      SKGraphiteContext nor its recorder hands the device out, so the host has to
+      call UseGpu(null) first. A lost device is different: DeviceBase::HandleError
+      leaves the memory until the last reference goes, and the recorder holds one.
+    MEASURED 2026-12-23 on Linux X11, Vulkan, Radeon HD 7800, video of 30 pictures a
+    second in a CodeBrix.Platform window, means of three runs; "to GPU done" is the
+    median of three runs of a benchmark with no window. All before the chroma blend
+    of G3. "Default" is G1. Not measured on other systems.
+
+        source         UI thread, ms/s     age of a picture    to GPU done, ms
+                       default   G1b       default   G1b       default   G1b
+        1080p  8-bit     195     148        18.9     17.2       3.0      3.5
+        1080p 10-bit     225     151        19.0     17.4       5.1      5.5
+        2160p  8-bit     305     163        22.2     20.3       9.4      9.9
+        2160p 10-bit     359     155        22.5     23.2      16.4     16.9
+
+    In the first three a few more pictures were dropped with G1b, in the last one
+    fewer. OffThreadTests holds the changes between G1, G1a, G1b and no context, in
+    both directions, paused and while frames arrive.
+
 G2. TWO DEVICE SURFACES, USED IN TURN. An application may record a Draw and
     submit it later. With one surface the next composition could overwrite the
     picture before that recording ran. Alternating two costs one more surface and
@@ -1023,11 +1091,12 @@ G2. TWO DEVICE SURFACES, USED IN TURN. An application may record a Draw and
     makes Skia print an "Intermingling" warning.
 
 G3. 10- AND 12-BIT PLANES GO UP AS Rg88, as they do in .Skia and for the same
-    reason - see P3. Joining bytes is linear, so linear filtering of chroma still
-    gives the right number - where the filter is precise. Mesa's software adapter
-    blends 8-bit texels in 8 bits, and there a harsh 10-bit chroma pattern came out
-    up to 35 levels wrong (measured 2026-12-22). Graphics cards tested so far are
-    right to 3 levels, which HighBitDepthTests holds.
+    reason - see P3. The shader joins the bytes FIRST and blends chroma after, with
+    fetches of its own. Joining is linear, so the sampler's filter could do it in
+    one fetch, and did until 2026-12-23 - but only a precise filter gives the right
+    number: Mesa's software adapter blends 8-bit texels in 8 bits, and a harsh
+    10-bit chroma pattern came out up to 35 levels wrong there. The price is GPU
+    time on every high-bit-depth frame. HighBitDepthTests holds it on both adapters.
 
 G4. A CONTEXT OWNS THE CANVAS TOO. A Graphite canvas can only draw images of its
     own context, so on the Cpu path WITH a context the composed picture is
@@ -1052,8 +1121,9 @@ and with a lookup table.
     2160p 10-bit       7.2  /  12.7        9.9 / 12.7
 
 Before .Skia uploaded 10-bit planes as Rg88 (P3) its two 10-bit rows read
-27.8 / 29.4 and 106 / 110. A 10-bit row far above its 8-bit one means a plane is
-being converted on the processor again.
+27.8 / 29.4 and 106 / 110. The table is older than the chroma blend of G3, which
+adds GPU time to the 10-bit rows. A 10-bit row far above its 8-bit one means a
+plane is being converted on the processor again.
 
 
 THE CORE / .Skia RE-SPLIT (2026-08-30)
@@ -2137,7 +2207,7 @@ NOTES
 - The .slnx lists AGENT-README.txt, CBV-FORMAT.txt, EXTRAS-README.txt,
   MAINTAINER-README.txt, README-INDEX.txt, README.md, LICENSE,
   THIRD-PARTY-NOTICES.txt, global.json, .gitignore and icon-codebrix-128.png
-  under Solution Items, the four libraries at the top level, their test
+  under Solution Items, the libraries at the top level, their test
   projects under Tests, the sample under Samples and the tools under Tools.
 - The presenter's own AGENT-README lives beside its project, not at the root,
   and is packed to the package ROOT with PackagePath="AGENT-README.txt". The

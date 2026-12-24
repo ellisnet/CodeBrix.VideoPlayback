@@ -20,8 +20,9 @@ public enum YuvSampleStorage
     /// uploaded exactly as the decoder wrote them, and the shader joins the two bytes again.
     /// </summary>
     /// <remarks>
-    /// Joining the bytes is linear, so a chroma plane may still be read through a linear filter: a blend of
-    /// joined samples and a join of blended bytes are the same number.
+    /// The shader blends chroma itself, after joining, so it fetches texel centres only and the planes may be bound
+    /// with any filter. The sampler's own filter would blend the bytes one at a time, which is the same number only
+    /// where it is precise.
     /// </remarks>
     TwoByteChannels = 1,
 }

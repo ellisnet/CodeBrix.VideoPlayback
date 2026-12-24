@@ -94,12 +94,16 @@ internal sealed class YuvSurfaceRenderer : IDisposable
             // The alpha plane samples exactly like the luma plane: one texel per pixel, never filtered.
             SKImage alphaPlane = withAlpha ? PreparePlane(frame.A, "alpha", graphicsContext) : null;
 
+            // Two-byte chroma is blended in the shader, from the texels themselves.
+            SKSamplingOptions chromaSampling =
+                storage == YuvSampleStorage.TwoByteChannels ? ExactSampling : SmoothSampling;
+
             using SKShader lumaShader =
                 luma.ToRawShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, LumaSampling);
             using SKShader blueShader =
-                blueChroma.ToRawShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, SmoothSampling);
+                blueChroma.ToRawShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, chromaSampling);
             using SKShader redShader =
-                redChroma.ToRawShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, SmoothSampling);
+                redChroma.ToRawShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, chromaSampling);
             // The trilinear variant LEANS ON the sampler's filter; the tetrahedral one fetches node values
             // and a filter would blend them into something that is not a node at all.
             using SKShader lookupShader = useLookup

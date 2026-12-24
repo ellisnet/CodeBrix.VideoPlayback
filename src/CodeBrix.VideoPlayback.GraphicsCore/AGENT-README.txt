@@ -45,6 +45,8 @@ What differs between them is short:
                           supplied one
     the recorder        the application's own can be      there is none
                           lent: UseGpu(context, recorder)
+    another thread      can compose:                      always composes on the
+                          ComposeOffThread                  drawing thread
 
 One application can reference both packages. The type names SKCanvas, SKImage
 and so on then exist twice, in two namespaces, so import only one of the two in
@@ -194,7 +196,8 @@ Construction
   The context is all it needs. It makes a recorder of its own from it, and every
   composition is recorded, inserted and submitted before Draw touches your
   canvas - so your own recording always finds the finished picture, and you need
-  no particular order of Snap and InsertRecording on your side.
+  no particular order of Snap and InsertRecording on your side. Two other ways
+  to compose are there for speed: see "Choosing where a frame is composed".
 
 Getting frames in
 
@@ -241,6 +244,7 @@ Choosing a render path
                                                     compose on YOUR recorder
     SKGraphiteContext GraphicsContext { get; }
     SKGraphiteRecorder GraphicsRecorder { get; }    yours, or null
+    bool ComposeOffThread { get; set; }             false by default; see below
     VideoRenderBackend ResolveRenderPath()          settle it now rather than at the first frame
     event RenderPathChanged                         announced when it settles or changes
 
@@ -249,9 +253,111 @@ Choosing a render path
   plays. The same goes for a video the device is there for but cannot compose (a
   picture larger than its largest texture, say): it moves to the processor with
   the refused frame, RenderPathChanged says why, and the device is tried again
-  for a video of another size or format. GpuNoFallback is for an application whose picture is WRONG without the
-  effect chain: it fails with a clear message instead of degrading. Cpu forces
-  the processor path.
+  for a video of another size or format. That covers a graphics context that
+  refuses the finished recording or will not make a recorder, too, and it is the
+  same wherever the frame was composed, also with ComposeOffThread. A paused video
+  keeps its picture. GpuNoFallback is for an application whose picture is WRONG
+  without the effect chain: it fails with a clear message instead of degrading,
+  out of the Update or Draw that meets the refusal. Cpu forces the processor path.
+
+  With a context that makes no recorder the processor's picture cannot be uploaded
+  for you. It then appears only if the recorder of YOUR canvas has an image
+  provider (SKGraphiteImageCache); CaptureComposedFrame has it in any case.
+
+Choosing where a frame is composed
+
+  On the graphics path, UseGpu(context) alone composes each frame inside the
+  paint and submits it by itself. That is the default, and it asks nothing of you.
+  Two other ways take work off the drawing thread:
+
+                      ON YOUR RECORDER             OFF THE DRAWING THREAD
+    select it         UseGpu(context, recorder)    UseGpu(context) and
+                                                     ComposeOffThread = true
+    who composes      the drawing thread, inside   a thread of the presenter's
+                        the paint                    own, with its own recorder
+    the paint         uploads the planes and       inserts one finished
+                        records the shader into      recording and draws one
+                        your recording               image
+    it saves          a recording and a            nearly all the video costs
+                        submission per frame         the drawing thread
+    it costs          your promises about the      the device is done a little
+                        recorder, below              later; a few more pictures
+                                                     may be dropped; one thread
+    before the        hand over the new recorder,  UseGpu(null) FIRST, or the
+      device goes       or UseGpu(null)              process may end
+    Invalidated       on the decode thread, when   on the presenter's thread,
+      is raised         a frame has arrived          when a picture is ready
+
+  WHICH ONE. Off the drawing thread when that thread also runs a user interface,
+  or the video is large. On your recorder when you draw the whole window with one
+  recorder and either cannot promise to announce the end of your device, or have
+  a layer or a Composing handler most of the time. Neither, when the drawing
+  thread has nothing else to do.
+
+  MEASURED on Linux X11 with Vulkan on one machine with a Radeon HD 7800, video
+  of 30 pictures a second in a user-interface window. Expect other figures
+  elsewhere. UI thread: milliseconds of work per second. Age: how old a picture
+  is, in milliseconds, at the paint that first shows it.
+
+                      UI thread               age
+                      default   off-thread    default   off-thread
+    1080p  8-bit        195        148         18.9       17.2
+    1080p 10-bit        225        151         19.0       17.4
+    2160p  8-bit        305        163         22.2       20.3
+    2160p 10-bit        359        155         22.5       23.2
+
+  Off the drawing thread the device was done with a frame about half a
+  millisecond later, and in three of these four videos a few more pictures were
+  replaced before they were shown. Your own recorder saves far less, about a
+  quarter of a millisecond a frame on the same machine; it is not in this table
+  because it was measured separately.
+
+  WHAT HOLDS FOR BOTH
+
+    - YOUR RECORDER COMES FIRST. While the presenter has one, ComposeOffThread
+      keeps its value and does nothing. It applies from the first paint after
+      UseGpu(context).
+    - A LAYER OR A Composing HANDLER is drawn on the drawing thread, so while
+      there is one the whole picture is composed there, in either way.
+    - CHANGE WHENEVER YOU LIKE, on the drawing thread, also while frames arrive.
+      The change takes effect at the next Update or Draw. The picture on screen
+      and a frame that has just arrived survive it, so a paused video still
+      shows its last frame. A change alone does not ask for a repaint unless a
+      frame is waiting; repaint yourself if you need one.
+    - ComposeOffThread IS FALSE BY DEFAULT because with it a host that destroys
+      its WebGPU device without a word ends the process, and this package cannot
+      know what kind of host it is in. Turn it on if yours says so first.
+
+Composing off the drawing thread
+
+    GraphicsCoreVideoPresenter presenter = new GraphicsCoreVideoPresenter { ComposeOffThread = true };
+    presenter.UseGpu(context);
+
+  The presenter then copies the picture's planes to the device and records the
+  colour shader on a thread of its own. Nearly all of what a frame costs is that
+  copy; the drawing thread is left with inserting one recording and drawing one
+  image. Use it when the drawing thread has other work to do, a user interface
+  above all. What to know:
+
+    - Invalidated is raised when a picture is READY, on the presenter's thread.
+      The handler must not wait for the drawing thread: Dispose waits there for
+      the presenter's thread. Repaint for it, and otherwise call Draw (or Update
+      and DrawComposedFrame) as before. The first picture, and one in a window
+      that is painted less than about ten times a second, is still composed inside
+      the paint, so that no paint shows an old picture.
+    - When a repaint request reaches you, ask HasNewerFrame first. An earlier paint
+      has often shown that picture already, and an empty repaint delays the next
+      real one.
+    - Draw inserts the recording but submits nothing: your own submission of the
+      window's frame, on the same context, carries it.
+    - A layer or a Composing handler belongs to the drawing thread. While there is
+      one, everything is composed there. Add and remove them whenever you like.
+    - It needs a recorder of the presenter's own: UseGpu(context). While you lend
+      yours with UseGpu(context, recorder) it waits.
+    - The WebGPU device must allow calls from two threads (the feature
+      ImplicitDeviceSynchronization). Every device CodeBrix.GraphicsCore makes has
+      it.
+    - BEFORE YOU DESTROY THE DEVICE, SAY SO. See COMMON PITFALLS.
 
 Composing on your own recorder
 
@@ -262,7 +368,7 @@ Composing on your own recorder
 
   The uploads, the colour shader and the overlays then go into the recording you
   are making anyway, and your own submission carries them. That is the least work
-  on the drawing thread. What you promise in return:
+  without a second thread. What you promise in return:
 
     - call Update, Recompose, Draw, DrawComposedFrame and CurrentImage only while
       you may draw with that recorder, always on its thread;
@@ -305,14 +411,16 @@ Composition
 Facts about what is showing
 
     bool HasComposedFrame { get; }
+    bool HasNewerFrame { get; }                     false: a repaint would show the same picture
     int ComposedWidth { get; }        int ComposedHeight { get; }
     int DisplayWidth { get; }         int DisplayHeight { get; }
     TimeSpan CurrentTimestamp { get; }
     long CurrentFrameNumber { get; }
-    event Invalidated                 a new frame has arrived; repaint
+    event Invalidated                 there is a new picture to show; repaint
 
-  Invalidated is raised on the DECODE thread. Mark the view dirty and return;
-  draw on the drawing thread.
+  Invalidated is raised on the DECODE thread, or with ComposeOffThread on the
+  presenter's own. Mark the view dirty and return; draw on the drawing thread,
+  and never wait for that thread in the handler.
 
 Diagnostics
 
@@ -491,7 +599,7 @@ COMPLETE EXAMPLES
 
         private void RequestRepaint()
         {
-            // Mark the window dirty here. Do NOT draw: this runs on the decode thread.
+            // Mark the window dirty here. Do NOT draw: this is not the drawing thread.
         }
 
         public void Dispose()
@@ -520,7 +628,7 @@ COMPLETE EXAMPLES
     context.Submit();
     // ...then present the window.
 
-    // The decode thread asks for that repaint; it never draws.
+    // Another thread asks for that repaint; it never draws.
     presenter.Invalidated += (sender, args) => windowIsDirty.Set();
 
 3. Hand the presenter a graphics context.
@@ -725,8 +833,13 @@ them.
 
 PERFORMANCE TIPS
 ================
-  * LEND THE PRESENTER YOUR RECORDER if you draw the window with one of your own:
-    UseGpu(context, recorder). It saves a submission for every video frame.
+  * SET ComposeOffThread IN AN APPLICATION WITH A USER INTERFACE, if it tells the
+    presenter before it destroys its device. It takes nearly all the video costs
+    off the drawing thread.
+
+  * OTHERWISE LEND THE PRESENTER YOUR RECORDER if you draw the window with one of
+    your own: UseGpu(context, recorder). It saves a submission for every video
+    frame. The two do not add up: a lent recorder switches ComposeOffThread off.
 
   * CALL Draw, NOT CurrentImage, IN A PAINT LOOP. Draw blits the composition
     surface with no copy. CurrentImage copies it, which costs an image per
@@ -769,7 +882,8 @@ PERFORMANCE TIPS
 COMMON PITFALLS TO AVOID
 ========================
   * DO NOT DRAW FROM THE Invalidated HANDLER. It is raised on the decode
-    thread. Mark the view dirty and return; draw when your host asks you to.
+    thread or the presenter's own. Mark the view dirty and return; draw when your
+    host asks you to. Do not wait for the drawing thread there either.
 
   * DO NOT DISPOSE CurrentImage. The presenter owns it and replaces it at the
     next frame. Dispose what CaptureComposedFrame gives you instead - that one
@@ -778,7 +892,8 @@ COMMON PITFALLS TO AVOID
   * DO NOT SHARE ONE PRESENTER BETWEEN TWO THREADS. Present and Attach are safe
     from anywhere; everything that touches the surface - Update, Draw,
     CurrentImage, CaptureComposedFrame - belongs to one thread, the one that
-    owns the graphics context.
+    owns the graphics context. So do UseGpu, RenderPath and ComposeOffThread. The
+    presenter's own thread changes nothing about that.
 
   * DO NOT ASSUME THE GRAPHICS PATH IS RUNNING. With the default GpuAuto it
     might not be, and nothing will tell you unless you ask. Read
@@ -801,6 +916,15 @@ COMMON PITFALLS TO AVOID
     SKGraphiteContext.IsDeviceLost stays false, so only you can know: listen to
     your device's lost callback, then call UseGpu with the new context (and
     recorder), or UseGpu(null) to go on without one.
+
+  * WITH ComposeOffThread, DO NOT DESTROY THE WebGPU DEVICE UNDER THE PRESENTER.
+    WebGpu.DeviceDestroy frees the device's upload memory at once, also while the
+    presenter's thread writes into it, and that ends the process. The presenter
+    cannot prevent it: a reference to the device does not keep the memory, and
+    WebGPU tells only whoever made the device. Call UseGpu(null) first, or dispose
+    the presenter: both return when the thread is done with the device. A device
+    that is LOST, and one whose last reference you give up (DeviceRelease,
+    WebGpuDevice.Dispose), are no danger.
 
   * DO NOT DISPOSE AN SKGraphiteContext YOU GAVE THE PRESENTER WHILE IT IS STILL
     DRAWING. The presenter does not own it and cannot know. Call
@@ -898,6 +1022,8 @@ Hand over a frame directly            presenter.Present(frame)
 Use the graphics device               new GraphicsCoreVideoPresenter(context)
                                         or UseGpu(context)
 Save a submission per video frame     UseGpu(context, recorder)
+Keep the copying off the UI thread    presenter.ComposeOffThread = true
+Go before the device is destroyed     presenter.UseGpu(null)
 Insist on the graphics device         RenderPath = VideoRenderPath.GpuNoFallback
 Force the processor                   RenderPath = VideoRenderPath.Cpu
 Ask what is running                   presenter.ActiveRenderPath

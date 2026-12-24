@@ -244,7 +244,9 @@ Facts about what is showing
     event Invalidated                 a new frame has arrived; repaint
 
   Invalidated is raised on the DECODE thread. Mark the view dirty and return;
-  draw on the drawing thread.
+  draw on the drawing thread. Every frame is composed there too: composing on a
+  thread of its own (ComposeOffThread) is in CodeBrix.VideoPlayback.GraphicsCore
+  only.
 
 Diagnostics
 

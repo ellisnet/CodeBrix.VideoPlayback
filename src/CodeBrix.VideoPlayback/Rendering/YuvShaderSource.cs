@@ -39,7 +39,9 @@ namespace CodeBrix.VideoPlayback.Rendering;
 /// sample sits ON the luma sample; and simply halved when it sits BETWEEN two, which makes the sampler's own
 /// linear filter produce the three-to-one blend the specification asks for. Halving is right because a pixel
 /// centre at <c>x + 0.5</c> becomes <c>x / 2 + 0.25</c>, a quarter of a chroma texel from the near centre -
-/// exactly the weights 3/4 and 1/4.
+/// exactly the weights 3/4 and 1/4. For samples stored as two bytes
+/// (<see cref="YuvSampleStorage.TwoByteChannels" />) the shader makes the same blend with fetches of its own,
+/// because the sampler would blend the bytes before they are joined.
 /// </para>
 /// </remarks>
 public static class YuvShaderSource
@@ -210,14 +212,18 @@ uniform float alphaPremultiplied;
 }
 ";
 
-    /// <summary>The plane reads of every variant, as they are spelled in the source.</summary>
-    private static readonly string[] PlaneReads =
+    /// <summary>The reads of a plane that is never filtered, as they are spelled in the source.</summary>
+    private static readonly string[] ExactReads =
     {
         "yPlane.eval(coordinate)",
-        "uPlane.eval(chroma)",
-        "vPlane.eval(chroma)",
         "aPlane.eval(coordinate)",
     };
+
+    /// <summary>The planes that are read between their samples.</summary>
+    private static readonly string[] BlendedPlanes = { ChromaBlueChild, ChromaRedChild };
+
+    /// <summary>Where the functions of the two-byte storage go: after the uniforms, before their first use.</summary>
+    private const string BodyStart = "\nfloat2 chromaCoordinate(";
 
     /// <summary>Joins a sample's two bytes into what a 16-bit single-channel texture would have returned.</summary>
     /// <remarks>
@@ -348,8 +354,38 @@ uniform float alphaPremultiplied;
     public static bool NeedsFilteredAtlas(LutInterpolation interpolation) =>
         interpolation == LutInterpolation.Trilinear;
 
-    // Every plane read in the shader is one of the four spelled out here, so the two-byte source is the
-    // single-channel source with each read wrapped in the join. The atlas is not a plane and is left alone.
+    // Reads one two-byte plane between its samples: the bytes of each texel are joined FIRST and the samples blended
+    // after. The sampler's own filter would blend the bytes, one at a time, and the high byte of a 10-bit sample is
+    // only 0 to 3: a device that blends 8-bit texels in 8 bits rounds that away. An axis whose chroma sits on the luma
+    // samples lands on texel centres and needs no second fetch.
+    //
+    // It keeps the reduced-precision rule of JoinBytes. The position, the weights, every joined sample and every blend
+    // are float variables of their own, so nothing but the texel itself is ever a half (a half coordinate could not
+    // even tell the texels of a wide plane apart), and the only factors are the weights, which are quarters.
+    private static string JoinedRead(string plane) => $@"
+float {plane}Joined(float2 at) {{
+    float2 cell = floor(at - 0.5);
+    float2 blend = at - 0.5 - cell;
+    float2 centre = cell + 0.5;
+    float value = joinBytes({plane}.eval(centre));
+    if (blend.x > 0.0) {{
+        float right = joinBytes({plane}.eval(centre + float2(1.0, 0.0)));
+        value = mix(value, right, blend.x);
+    }}
+    if (blend.y > 0.0) {{
+        float below = joinBytes({plane}.eval(centre + float2(0.0, 1.0)));
+        if (blend.x > 0.0) {{
+            float belowRight = joinBytes({plane}.eval(centre + float2(1.0, 1.0)));
+            below = mix(below, belowRight, blend.x);
+        }}
+        value = mix(value, below, blend.y);
+    }}
+    return value;
+}}
+";
+
+    // Every plane read in the shader is one of those spelled out above, so the two-byte source is the single-channel
+    // source with each read replaced. The atlas is not a plane and is left alone.
     private static string ForStorage(string source, YuvSampleStorage storage)
     {
         switch (storage)
@@ -359,12 +395,19 @@ uniform float alphaPremultiplied;
 
             case YuvSampleStorage.TwoByteChannels:
                 string joined = source;
-                foreach (string read in PlaneReads)
+                foreach (string read in ExactReads)
                 {
                     joined = joined.Replace(read + ".r", "joinBytes(" + read + ")", StringComparison.Ordinal);
                 }
 
-                return JoinBytes + joined;
+                string functions = string.Empty;
+                foreach (string plane in BlendedPlanes)
+                {
+                    joined = joined.Replace(plane + ".eval(chroma).r", plane + "Joined(chroma)", StringComparison.Ordinal);
+                    functions += JoinedRead(plane);
+                }
+
+                return JoinBytes + joined.Replace(BodyStart, functions + BodyStart, StringComparison.Ordinal);
 
             default:
                 throw new ArgumentOutOfRangeException(

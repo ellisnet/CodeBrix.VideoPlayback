@@ -141,7 +141,7 @@ CodeBrix.VideoPlayback.Authoring.Live) needs neither: an application that
 RECORDS hands it frames and sound as they arrive, and it writes any of the three
 flavours with no ffmpeg and no engine - see THE LIVE WRITER there.
 
-THE FOUR PACKAGES ARE PUBLISHED TOGETHER, AT ONE VERSION. The core, the two
+ALL THESE PACKAGES ARE PUBLISHED TOGETHER, AT ONE VERSION. The core, the two
 presenters and the authoring library carry the same date-stamped version block and
 are packed in one run, so the presenters and the authoring library each depend on
 the core at exactly the number they were built beside. Take them at matching
@@ -256,6 +256,11 @@ VideoFramePresenter (…Presentation) - the hand-off to whatever draws
 --------------------------------------------------------------------
     bool TryTakeLatest(out VideoFrame frame)   // you now own the frame; dispose it
     void Post(VideoFrame frame)                // the presenter takes its own reference
+    // for a view that prepares pictures on a thread of its own, where a newer frame may overtake one that is ready:
+    bool TryTakeAhead(out VideoFrame frame, out long clearedBefore)   // counted as nothing yet; you own the frame
+    void NotifyPresented(VideoFrame frame)     // say one of these two, once, for each frame taken ahead
+    void NotifySuperseded()
+    long ClearCount { get; }                   // above clearedBefore: a seek or another file, do not show the frame
     bool HasFrame { get; }
     TimeSpan LastPresentedTimestamp { get; }
     event EventHandler Invalidated
