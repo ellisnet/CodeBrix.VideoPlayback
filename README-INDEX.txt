@@ -54,7 +54,7 @@ MAINTAINER AND EXTRAS
 ---------------------
   MAINTAINER-README.txt
       Building, testing, packaging, versioning and provenance notes for
-      maintainers of ALL FOUR packages, plus the design notes: the buffer-pool
+      maintainers of EVERY package, plus the design notes: the buffer-pool
       contract, frame reference counting and fences, session threading, the
       clock, seeking, audio trimming and pre-roll, HTTP behaviour, the
       presenters' two render paths and their shader, and the benchmark numbers.
