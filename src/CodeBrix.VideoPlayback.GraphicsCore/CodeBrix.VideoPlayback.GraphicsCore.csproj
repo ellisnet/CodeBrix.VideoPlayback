@@ -77,7 +77,7 @@
     adds one for each platform it ships on. See MAINTAINER-README.txt.
   -->
   <ItemGroup>
-    <PackageReference Include="CodeBrix.GraphicsCore.ApacheLicenseForever" Version="1.0.355.1098" />
+    <PackageReference Include="CodeBrix.GraphicsCore.ApacheLicenseForever" Version="1.0.358.139" />
     <!--
     CodeBrix.Audio.Core only - the same pin the core project uses. This library has no source that touches
     audio; sound comes from the core's playback session. The audio NATIVES are the application's choice:

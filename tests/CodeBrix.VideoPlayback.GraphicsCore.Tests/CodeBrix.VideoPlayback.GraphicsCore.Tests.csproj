@@ -17,8 +17,8 @@
       The TEST project supplies GraphicsCore's native libraries for the machines it runs on; the LIBRARY never does,
       because the application picks the platform packages for what it ships on. See MAINTAINER-README.txt.
     -->
-    <PackageReference Include="CodeBrix.GraphicsCore.LinuxX64.ApacheLicenseForever" Version="1.0.355.1098" />
-    <PackageReference Include="CodeBrix.GraphicsCore.WindowsX64.ApacheLicenseForever" Version="1.0.355.1098" />
+    <PackageReference Include="CodeBrix.GraphicsCore.LinuxX64.ApacheLicenseForever" Version="1.0.358.139" />
+    <PackageReference Include="CodeBrix.GraphicsCore.WindowsX64.ApacheLicenseForever" Version="1.0.358.139" />
   </ItemGroup>
 
   <ItemGroup>
